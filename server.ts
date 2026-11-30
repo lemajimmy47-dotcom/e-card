@@ -3919,7 +3919,26 @@ async function startServer() {
             finesSummary = parts.join(', ');
           }
 
+          const shortStartLbl = startMonthStr ? startMonthStr.replace(/^(\w{3})\w+\s+/, '$1 ') : '';
+          const shortEndLbl = endMonthStr ? endMonthStr.replace(/^(\w{3})\w+\s+/, '$1 ') : '';
+          const shortMadeniLines: string[] = [];
+          if (feeDebtVal > 0) {
+            const pLbl = monthsCountVal === 1
+              ? shortStartLbl
+              : (monthsCountVal > 1 && shortStartLbl && shortEndLbl ? `${shortStartLbl} - ${shortEndLbl}, miezi ${monthsCountVal}` : '');
+            shortMadeniLines.push(pLbl ? `- Ada (${pLbl}): TZS ${feeDebtVal.toLocaleString()}` : `- Ada: TZS ${feeDebtVal.toLocaleString()}`);
+          }
+          if (totalFinesVal > 0) {
+            if (lateFeeVal > 0 && otherFinesVal > 0) {
+              shortMadeniLines.push(`- Faini: TZS ${totalFinesVal.toLocaleString()} (Ada ${lateFeeVal.toLocaleString()}, Vikao/Nyingine ${otherFinesVal.toLocaleString()})`);
+            } else {
+              shortMadeniLines.push(`- Faini: TZS ${totalFinesVal.toLocaleString()}`);
+            }
+          }
+          const shortMadeniSummary = shortMadeniLines.length > 0 ? shortMadeniLines.join('\n') : `- Deni: TZS ${totalDebtVal.toLocaleString()}`;
+
           formattedMsg = formattedMsg
+            .replace(/{muhtasari_mfupi_madeni}/g, shortMadeniSummary)
             .replace(/{name}/g, name)
             .replace(/\s*\(\s*{memberNo}\s*\)/gi, '')
             .replace(/{memberNo}/gi, '')

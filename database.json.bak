@@ -262,6 +262,37 @@
       "cardTypeSize": 14,
       "cardTypeColor": "#000000"
     },
+    "test_float": {
+      "imageUrl": "https://example.com/img.png",
+      "textColor": "#333333",
+      "fontFamily": "Inter",
+      "guestNameX": 50,
+      "guestNameY": 50,
+      "guestNameSize": 24,
+      "qrCodeX": 50,
+      "qrCodeY": 70,
+      "qrCodeSize": 120,
+      "cardTypeX": 50,
+      "cardTypeY": 25,
+      "cardTypeSize": 16
+    },
+    "contrib-709857": {
+      "imageUrl": "",
+      "textColor": "#333333",
+      "fontFamily": "Inter",
+      "guestNameX": 50,
+      "guestNameY": 34,
+      "guestNameSize": 22,
+      "guestNameColor": "#FFFFFF",
+      "qrCodeX": 80,
+      "qrCodeY": 80,
+      "qrCodeSize": 15,
+      "qrCodeColor": "#FFFFFF",
+      "cardTypeX": 20,
+      "cardTypeY": 20,
+      "cardTypeSize": 12,
+      "cardTypeColor": "#fbbf24"
+    },
     "contrib-647776": {
       "imageUrl": "",
       "textColor": "#333333",
@@ -304,37 +335,6 @@
       "guestNameY": 39,
       "guestNameSize": 39,
       "guestNameColor": "#000000",
-      "qrCodeX": 80,
-      "qrCodeY": 80,
-      "qrCodeSize": 15,
-      "qrCodeColor": "#FFFFFF",
-      "cardTypeX": 20,
-      "cardTypeY": 20,
-      "cardTypeSize": 12,
-      "cardTypeColor": "#fbbf24"
-    },
-    "test_float": {
-      "imageUrl": "https://example.com/img.png",
-      "textColor": "#333333",
-      "fontFamily": "Inter",
-      "guestNameX": 50,
-      "guestNameY": 50,
-      "guestNameSize": 24,
-      "qrCodeX": 50,
-      "qrCodeY": 70,
-      "qrCodeSize": 120,
-      "cardTypeX": 50,
-      "cardTypeY": 25,
-      "cardTypeSize": 16
-    },
-    "contrib-709857": {
-      "imageUrl": "",
-      "textColor": "#333333",
-      "fontFamily": "Inter",
-      "guestNameX": 50,
-      "guestNameY": 34,
-      "guestNameSize": 22,
-      "guestNameColor": "#FFFFFF",
       "qrCodeX": 80,
       "qrCodeY": 80,
       "qrCodeSize": 15,
@@ -469,12 +469,6 @@
   ],
   "committee_roles": [
     {
-      "id": "r-member",
-      "name": "Committee Member",
-      "permissionLevel": "Summary Access",
-      "description": "Kutazama michango kwa ujumla na chati, taarifa za siri za kila mchangiaji zinalindwa."
-    },
-    {
       "id": "r-chair",
       "name": "Chairperson",
       "permissionLevel": "Full Access",
@@ -491,6 +485,12 @@
       "name": "Secretary",
       "permissionLevel": "Viewer Access",
       "description": "Kusoma wageni pekee na kutoa taarifa na ripoti tofauti za kamati kusaidia mwenyekiti."
+    },
+    {
+      "id": "r-member",
+      "name": "Committee Member",
+      "permissionLevel": "Summary Access",
+      "description": "Kutazama michango kwa ujumla na chati, taarifa za siri za kila mchangiaji zinalindwa."
     }
   ],
   "saveTheDates": [],
