@@ -229,6 +229,7 @@ export default function ContributionManager({
 
   // Selected preset message template id
   const [messageTemplateIndex, setMessageTemplateIndex] = useState(0);
+  const [reminderAudienceFilter, setReminderAudienceFilter] = useState<'all_unpaid' | 'pending' | 'no_pledge'>('pending');
   const [sendingChannel, setSendingChannel] = useState<'SMS' | 'WhatsApp'>('SMS');
   const [includeSmsLink, setIncludeSmsLink] = useState(false);
 
@@ -369,9 +370,9 @@ export default function ContributionManager({
   });
   const [tplPledge1Sw, setTplPledge1Sw] = useState<string>(() => {
     let saved = event.smsTemplates?.pledge1Sw || safeLocalStorage.getItem(`kadi_tpl_pledge1_sw_${event.id}`);
-    const newDefault = `Habari {name},\n\nFamilia ya {host_name} inakusalimu kwa unyenyekevu. Tunakuomba ushirikiane nasi kwa mchango wako wa upendo ili kufanikisha tukio letu la {event_name} litakalofanyika tarehe {date}.\n\nMchango wako ni wa thamani kubwa kwetu na utasaidia sana katika maandalizi ya jambo hili. Tunaomba uwasilishe mchango wako kabla ya tarehe {tarehe_ya_mwisho}.\n\nNamba za Michango:\n{namba_za_malipo}\n\nAhsante sana kwa upendo wako na Mungu akubariki!`;
+    const newDefault = `Habari {name},\nFamilia ya {host_name} inakuomba mchango wako wa upendo kufanikisha {event_name} ({date}).\nTafadhali tuma kabla ya {tarehe_ya_mwisho} kupitia:\n{namba_za_malipo}\nAhsante sana, Mungu akubariki!`;
     if (saved && saved.includes('Tigo Pesa')) return saved;
-    if (saved) {
+    if (saved && !saved.includes('inakusalimu kwa unyenyekevu')) {
       if (!/\{tarehe_ya_mwisho\}/i.test(saved)) {
         saved = saved.replace(
           "utafanikisha jambo hili.",
@@ -390,14 +391,21 @@ export default function ContributionManager({
     return newDefault;
   });
 
+  const defaultTpl3En = `Hello {name},\n{tukio_la_ndugu} is approaching on {tarehe_ya_tukio}.\nWe kindly remind you to reduce/complete your contribution via;\n{namba_za_malipo}\nDeadline {tarehe_ya_mwisho_fupi}.\nThank you and God bless you abundantly.`;
+  const defaultTpl3Sw = `Habari {name},\n{tukio_la_ndugu} imekaribia ni tar {tarehe_ya_tukio}.\nHivyo tunakukumbusha kupunguza/kumaliza mchango wako kupitia;\n{namba_za_malipo}\nMwisho {tarehe_ya_mwisho_fupi}.\nAsante na Mungu akubariki sana.`;
+
   const [tplPledge2En, setTplPledge2En] = useState<string>(() => event.smsTemplates?.pledge2En || safeLocalStorage.getItem(`kadi_tpl_pledge2_en_${event.id}`) || `Dear {Mgeni},\n\nWe would be honored by your support in planning our upcoming event "{Tukio}".\n\nThank you deeply.`);
   const [tplPledge2Sw, setTplPledge2Sw] = useState<string>(() => event.smsTemplates?.pledge2Sw || safeLocalStorage.getItem(`kadi_tpl_pledge2_sw_${event.id}`) || `Ndugu {Mgeni},\n\nTunapokea kwa furaha ahadi za michango kwa ajili ya maandalizi ya tukio la {Tukio}.\n\nAsante muno.`);
+  const [tplPledge3En, setTplPledge3En] = useState<string>(() => event.smsTemplates?.pledge3En || safeLocalStorage.getItem(`kadi_tpl_pledge3_en_${event.id}`) || defaultTpl3En);
+  const [tplPledge3Sw, setTplPledge3Sw] = useState<string>(() => event.smsTemplates?.pledge3Sw || safeLocalStorage.getItem(`kadi_tpl_pledge3_sw_${event.id}`) || defaultTpl3Sw);
 
   const [tplRem1En, setTplRem1En] = useState<string>(() => event.smsTemplates?.rem1En || safeLocalStorage.getItem(`kadi_tpl_rem1_en_${event.id}`) || `Dear {Mgeni},\n\nThis is a friendly reminder regarding your contribution pledge for "{Tukio}".\n\nYour contribution status:\n- Pledged: TZS {Ahadi}\n- Already Paid: TZS {Paid}\n- Outstanding Balance: TZS {Balance}\n\nPlease complete your contribution by {tarehe_ya_mwisho}.\n\nYou can send your contribution via:\n{payment_methods}\n\nThank you for your generous support and God bless you.`);
   const [tplRem1Sw, setTplRem1Sw] = useState<string>(() => event.smsTemplates?.rem1Sw || safeLocalStorage.getItem(`kadi_tpl_rem1_sw_${event.id}`) || `Ndugu {Mgeni},\n\nTunakukumbusha kwa upendo kuhusu ahadi yako ya mchango kwa ajili ya {Tukio}.\n\nTaarifa za mchango:\n\n Ahadi: TZS {Ahadi}\n\n Tayari Umelipa: TZS {Paid}\n\n Salio linalobaki: TZS {Balance}\n\nTafadhali kamilisha mchango wako kabla ya tarehe {tarehe_ya_mwisho}.\n\nUnaweza kutuma kupitia:\n\n{namba_za_malipo}\n\nAhsante sana kwa ushirikiano wako na Mungu akubariki.`);
 
   const [tplRem2En, setTplRem2En] = useState<string>(() => event.smsTemplates?.rem2En || safeLocalStorage.getItem(`kadi_tpl_rem2_en_${event.id}`) || `Dear {Mgeni},\n\nThis is a respectful reminder to complete your pending outstanding contribution balance to support our event "{Tukio}".\n\nBalance Due: TZS {Balance}\n\nThank you sincerely for your generosity.`);
   const [tplRem2Sw, setTplRem2Sw] = useState<string>(() => event.smsTemplates?.rem2Sw || safeLocalStorage.getItem(`kadi_tpl_rem2_sw_${event.id}`) || `Ndugu {Mgeni},\n\nTunakukumbusha kwa heshima kabisa kukamilisha ahadi yako ya mchango kwa ajili ya kufanikisha tukio la {Tukio}.\n\nSalio linalobaki: TZS {Balance}\n\nAsante sana kwa ukarimu wako.`);
+  const [tplRem3En, setTplRem3En] = useState<string>(() => event.smsTemplates?.rem3En || safeLocalStorage.getItem(`kadi_tpl_rem3_en_${event.id}`) || defaultTpl3En);
+  const [tplRem3Sw, setTplRem3Sw] = useState<string>(() => event.smsTemplates?.rem3Sw || safeLocalStorage.getItem(`kadi_tpl_rem3_sw_${event.id}`) || defaultTpl3Sw);
 
   const defaultThanksSw = `Habari {{1}},\n\nTunakushukuru kwa upendo mkubwa kwa kukamilisha mchango wako kikamilifu kwa ajili ya kufanikisha tukio letu la {{2}}.\n\nAsante sana na Mungu akubariki!`;
   
@@ -426,10 +434,14 @@ export default function ContributionManager({
   const setCustomPledgeTpl1 = isEn ? setTplPledge1En : setTplPledge1Sw;
   const customPledgeTpl2 = isEn ? tplPledge2En : tplPledge2Sw;
   const setCustomPledgeTpl2 = isEn ? setTplPledge2En : setTplPledge2Sw;
+  const customPledgeTpl3 = isEn ? tplPledge3En : tplPledge3Sw;
+  const setCustomPledgeTpl3 = isEn ? setTplPledge3En : setTplPledge3Sw;
   const customReminderTpl1 = isEn ? tplRem1En : tplRem1Sw;
   const setCustomReminderTpl1 = isEn ? setTplRem1En : setTplRem1Sw;
   const customReminderTpl2 = isEn ? tplRem2En : tplRem2Sw;
   const setCustomReminderTpl2 = isEn ? setTplRem2En : setTplRem2Sw;
+  const customReminderTpl3 = isEn ? tplRem3En : tplRem3Sw;
+  const setCustomReminderTpl3 = isEn ? setTplRem3En : setTplRem3Sw;
   const customThanksTpl1 = isEn ? tplThanks1En : (isBadThanksTemplate(tplThanks1Sw) ? defaultThanksSw : tplThanks1Sw);
   const setCustomThanksTpl1 = isEn ? setTplThanks1En : setTplThanks1Sw;
   const customThanksTpl2 = isEn ? tplThanks2En : (isBadThanksTemplate(tplThanks2Sw) ? defaultThanksSw : tplThanks2Sw);
@@ -468,8 +480,8 @@ export default function ContributionManager({
     }
     
     let savedSw1 = event.smsTemplates?.pledge1Sw || safeLocalStorage.getItem(`kadi_tpl_pledge1_sw_${event.id}`);
-    const defaultSw1 = `Habari {name},\n\nFamilia ya {host_name} inakusalimu kwa unyenyekevu. Tunakuomba ushirikiane nasi kwa mchango wako wa upendo ili kufanikisha tukio letu la {event_name} litakalofanyika tarehe {date}.\n\nMchango wako ni wa thamani kubwa kwetu na utasaidiana sana katika maandalizi ya jambo hili. Tunaomba uwasilishe mchango wako kabla ya tarehe {tarehe_ya_mwisho}.\n\nNamba za Michango:\n{namba_za_malipo}\n\nAhsante sana kwa upendo wako na Mungu akubariki!`;
-    if (!savedSw1 || savedSw1.includes('{Mgeni}') || savedSw1.includes('{Tukio}') || savedSw1.includes('kutumbukiza') || savedSw1.includes('bofya kitufe')) {
+    const defaultSw1 = `Habari {name},\nFamilia ya {host_name} inakuomba mchango wako wa upendo kufanikisha {event_name} ({date}).\nTafadhali tuma kabla ya {tarehe_ya_mwisho} kupitia:\n{namba_za_malipo}\nAhsante sana, Mungu akubariki!`;
+    if (!savedSw1 || savedSw1.includes('{Mgeni}') || savedSw1.includes('{Tukio}') || savedSw1.includes('kutumbukiza') || savedSw1.includes('bofya kitufe') || savedSw1.includes('inakusalimu kwa unyenyekevu')) {
       setTplPledge1Sw(defaultSw1);
     } else {
       if (!/\{tarehe_ya_mwisho\}/i.test(savedSw1)) {
@@ -490,12 +502,16 @@ export default function ContributionManager({
 
     setTplPledge2En(event.smsTemplates?.pledge2En || safeLocalStorage.getItem(`kadi_tpl_pledge2_en_${event.id}`) || `Dear {Mgeni},\n\nWe would be honored by your support in planning our upcoming event "{Tukio}".\n\nThank you deeply.`);
     setTplPledge2Sw(event.smsTemplates?.pledge2Sw || safeLocalStorage.getItem(`kadi_tpl_pledge2_sw_${event.id}`) || `Ndugu {Mgeni},\n\nTunapokea kwa furaha ahadi za michango kwa ajili ya maandalizi ya tukio la {Tukio}.\n\nAsante muno.`);
+    setTplPledge3En(event.smsTemplates?.pledge3En || safeLocalStorage.getItem(`kadi_tpl_pledge3_en_${event.id}`) || defaultTpl3En);
+    setTplPledge3Sw(event.smsTemplates?.pledge3Sw || safeLocalStorage.getItem(`kadi_tpl_pledge3_sw_${event.id}`) || defaultTpl3Sw);
 
     setTplRem1En(event.smsTemplates?.rem1En || safeLocalStorage.getItem(`kadi_tpl_rem1_en_${event.id}`) || `Dear {Mgeni},\n\nThis is a friendly reminder regarding your contribution pledge for "{Tukio}".\n\nYour contribution status:\n- Pledged: TZS {Ahadi}\n- Already Paid: TZS {Paid}\n- Outstanding Balance: TZS {Balance}\n\nPlease complete your contribution by {tarehe_ya_mwisho}.\n\nYou can send your contribution via:\n{payment_methods}\n\nThank you for your generous support and God bless you.`);
     setTplRem1Sw(event.smsTemplates?.rem1Sw || `Ndugu {Mgeni},\n\nTunakukumbusha kwa upendo kuhusu ahadi yako ya mchango kwa ajili ya {Tukio}.\n\nTaarifa za mchango:\n\n Ahadi: TZS {Ahadi}\n\n Tayari Umelipa: TZS {Paid}\n\n Salio linalobaki: TZS {Balance}\n\nTafadhali kamilisha mchango wako kabla ya tarehe {tarehe_ya_mwisho}.\n\nUnaweza kutuma kupitia:\n\n{namba_za_malipo}\n\nAhsante sana kwa ushirikiano wako na Mungu akubariki.`);
 
     setTplRem2En(event.smsTemplates?.rem2En || safeLocalStorage.getItem(`kadi_tpl_rem2_en_${event.id}`) || `Dear {Mgeni},\n\nThis is a respectful reminder to complete your pending outstanding contribution balance to support our event "{Tukio}".\n\nBalance Due: TZS {Balance}\n\nThank you sincerely for your generosity.`);
     setTplRem2Sw(event.smsTemplates?.rem2Sw || safeLocalStorage.getItem(`kadi_tpl_rem2_sw_${event.id}`) || `Ndugu {Mgeni},\n\nTunakukumbusha kwa heshima kabisa kukamilisha ahadi yako ya mchango kwa ajili ya kufanikisha tukio la {Tukio}.\n\nSalio linalobaki: TZS {Balance}\n\nAsante sana kwa ukarimu wako.`);
+    setTplRem3En(event.smsTemplates?.rem3En || safeLocalStorage.getItem(`kadi_tpl_rem3_en_${event.id}`) || defaultTpl3En);
+    setTplRem3Sw(event.smsTemplates?.rem3Sw || safeLocalStorage.getItem(`kadi_tpl_rem3_sw_${event.id}`) || defaultTpl3Sw);
 
     setTplThanks1En(event.smsTemplates?.thanks1En || safeLocalStorage.getItem(`kadi_tpl_thanks1_en_${event.id}`) || `Hello {Mgeni},\n\nWe would like to thank you with immense gratitude for fully completing your contribution pledge for our event "{Tukio}".\n\nThank you so much and God bless you!`);
     const valThanks1 = event.smsTemplates?.thanks1Sw || safeLocalStorage.getItem(`kadi_tpl_thanks1_sw_${event.id}`);
@@ -520,8 +536,10 @@ export default function ContributionManager({
     if (lastLoadedEventIdRef.current === event.id) {
       safeLocalStorage.setItem(`kadi_tpl_pledge2_en_${event.id}`, tplPledge2En);
       safeLocalStorage.setItem(`kadi_tpl_pledge2_sw_${event.id}`, tplPledge2Sw);
+      safeLocalStorage.setItem(`kadi_tpl_pledge3_en_${event.id}`, tplPledge3En);
+      safeLocalStorage.setItem(`kadi_tpl_pledge3_sw_${event.id}`, tplPledge3Sw);
     }
-  }, [tplPledge2En, tplPledge2Sw, event.id]);
+  }, [tplPledge2En, tplPledge2Sw, tplPledge3En, tplPledge3Sw, event.id]);
 
   useEffect(() => {
     if (lastLoadedEventIdRef.current === event.id) {
@@ -534,8 +552,10 @@ export default function ContributionManager({
     if (lastLoadedEventIdRef.current === event.id) {
       safeLocalStorage.setItem(`kadi_tpl_rem2_en_${event.id}`, tplRem2En);
       safeLocalStorage.setItem(`kadi_tpl_rem2_sw_${event.id}`, tplRem2Sw);
+      safeLocalStorage.setItem(`kadi_tpl_rem3_en_${event.id}`, tplRem3En);
+      safeLocalStorage.setItem(`kadi_tpl_rem3_sw_${event.id}`, tplRem3Sw);
     }
-  }, [tplRem2En, tplRem2Sw, event.id]);
+  }, [tplRem2En, tplRem2Sw, tplRem3En, tplRem3Sw, event.id]);
 
   useEffect(() => {
     if (lastLoadedEventIdRef.current === event.id) {
@@ -713,13 +733,21 @@ export default function ContributionManager({
                         <span className="text-[10px] font-mono text-slate-500">{isEn ? 'Awaiting Pledge' : 'Anasubiriwa'}</span>
                       )}
                       {actionType === 'Reminder' && (
-                        <div className="flex flex-col gap-0.5">
-                          <span className="text-[10px] font-mono text-slate-400">{isEn ? 'Due' : 'Deni'}: <b className="text-rose-400">TZS {bal.toLocaleString()}</b></span>
-                          <span className="text-[8px] font-mono text-slate-500 uppercase">{isEn ? 'Pledge' : 'Ahadi'}: TZS {p.toLocaleString()}</span>
-                          {g.payments && g.payments.length > 0 && (
-                             <span className="text-[7.5px] font-bold text-amber-500 uppercase mt-0.5 tracking-tighter">[{g.payments.length} Payments Made]</span>
-                          )}
-                        </div>
+                        p === 0 && pd === 0 ? (
+                          <div className="flex flex-col gap-0.5 items-center">
+                            <span className="text-[9.5px] font-mono font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
+                              {isEn ? 'Not Pledged Yet' : 'Hajaahidi Bado'}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-[10px] font-mono text-slate-400">{isEn ? 'Due' : 'Deni'}: <b className="text-rose-400">TZS {bal.toLocaleString()}</b></span>
+                            <span className="text-[8px] font-mono text-slate-500 uppercase">{isEn ? 'Pledge' : 'Ahadi'}: TZS {p.toLocaleString()}</span>
+                            {g.payments && g.payments.length > 0 && (
+                               <span className="text-[7.5px] font-bold text-amber-500 uppercase mt-0.5 tracking-tighter">[{g.payments.length} Payments Made]</span>
+                            )}
+                          </div>
+                        )
                       )}
                       {actionType === 'Thanks' && (
                         <div className="flex flex-col gap-0.5">
@@ -1225,6 +1253,21 @@ export default function ContributionManager({
     return hasPledged && !isFullyPaid;
   });
 
+  const allUnpaidAndNoPledgeList = guests.filter(g => {
+    const p = Number(g.pledgeAmount) || 0;
+    const pd = Number(g.paidAmount) || 0;
+    const st = g.pledgeStatus;
+    const isFullyPaid = st === 'Fully Paid' || (p > 0 && pd >= p) || (p === 0 && pd > 0);
+    return !isFullyPaid;
+  });
+
+  const displayedReminderList =
+    reminderAudienceFilter === 'all_unpaid'
+      ? allUnpaidAndNoPledgeList
+      : reminderAudienceFilter === 'no_pledge'
+        ? noPledgeList
+        : pendingCollectionList;
+
   const fullyPaidList = guests.filter(g => {
     const p = Number(g.pledgeAmount) || 0;
     const pd = Number(g.paidAmount) || 0;
@@ -1322,9 +1365,95 @@ export default function ContributionManager({
       paymentString = "[Tafadhali weka namba za malipo kwenye Settings]";
     }
 
-    const deadlineStr = (event.contributionDeadline || event.date)
-      ? new Date(event.contributionDeadline || event.date).toLocaleDateString('sw-TZ', { day: 'numeric', month: 'long', year: 'numeric' })
+    const deadlineRaw = event.contributionDeadline || event.date;
+    const deadlineStr = deadlineRaw
+      ? new Date(deadlineRaw).toLocaleDateString('sw-TZ', { day: 'numeric', month: 'long', year: 'numeric' })
       : '[Tarehe]';
+
+    const formatShortDate = (raw: string | undefined, sep: '.' | '/') => {
+      if (!raw) return '[Tarehe]';
+      const trimmed = String(raw).trim();
+      const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (isoMatch) {
+        return `${isoMatch[3]}${sep}${isoMatch[2]}${sep}${isoMatch[1]}`;
+      }
+      const d = new Date(trimmed);
+      if (!isNaN(d.getTime())) {
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const yyyy = d.getFullYear();
+        return `${dd}${sep}${mm}${sep}${yyyy}`;
+      }
+      return trimmed;
+    };
+
+    const shortEventDateDots = formatShortDate(event.date, '.');
+    const shortDeadlineSlash = formatShortDate(deadlineRaw, '/');
+
+    const getDynamicEventIntro = (rawEvName: string) => {
+      const rawType = String(event.eventType || '').trim().toLowerCase();
+      const lowerName = String(rawEvName || '').trim().toLowerCase();
+
+      let typeLabelSw = 'Sherehe';
+      let prepSw = 'ya';
+      let typeLabelEn = 'Celebration';
+
+      if (rawType.includes('harusi') || rawType.includes('wedding') || lowerName.includes('harusi') || lowerName.includes('wedding')) {
+        typeLabelSw = 'Harusi';
+        prepSw = 'ya';
+        typeLabelEn = 'Wedding';
+      } else if (rawType.includes('send') || lowerName.includes('send off') || lowerName.includes('send-off') || lowerName.includes('sendoff')) {
+        typeLabelSw = 'Send Off';
+        prepSw = 'ya';
+        typeLabelEn = 'Send Off';
+      } else if (rawType.includes('kitchen') || lowerName.includes('kitchen party') || lowerName.includes('kitchenparty')) {
+        typeLabelSw = 'Kitchen Party';
+        prepSw = 'ya';
+        typeLabelEn = 'Kitchen Party';
+      } else if (rawType.includes('kipaimara') || lowerName.includes('kipaimara')) {
+        typeLabelSw = 'Kipaimara';
+        prepSw = 'cha';
+        typeLabelEn = 'Confirmation';
+      } else if (rawType.includes('ubatizo') || lowerName.includes('ubatizo') || lowerName.includes('baptism')) {
+        typeLabelSw = 'Ubatizo';
+        prepSw = 'wa';
+        typeLabelEn = 'Baptism';
+      } else if (rawType.includes('mahafali') || rawType.includes('graduation') || lowerName.includes('mahafali') || lowerName.includes('graduation')) {
+        typeLabelSw = 'Mahafali';
+        prepSw = 'ya';
+        typeLabelEn = 'Graduation';
+      } else if (rawType.includes('birthday') || lowerName.includes('birthday') || lowerName.includes('kuzaliwa')) {
+        typeLabelSw = 'Birthday';
+        prepSw = 'ya';
+        typeLabelEn = 'Birthday';
+      } else if (rawType.includes('kikao') || lowerName.includes('kikao')) {
+        typeLabelSw = 'Kikao';
+        prepSw = 'cha';
+        typeLabelEn = 'Meeting';
+      } else if (event.eventType && event.eventType.trim() && event.eventType.trim().toUpperCase() !== 'MWALIKO') {
+        typeLabelSw = event.eventType.trim();
+        prepSw = 'ya';
+        typeLabelEn = event.eventType.trim();
+      }
+
+      let cleanSubject = String(rawEvName || '').trim()
+        .replace(/^(mwaliko\s+maalum\s+wa\s+|mwaliko\s+wa\s+|sherehe\s+ya\s+|shughuli\s+ya\s+|maandalizi\s+ya\s+)/i, '')
+        .replace(/^(harusi\s+ya\s+|wedding\s+of\s+|send\s*-?\s*off\s+ya\s+|send\s*-?\s*off\s+of\s+|kitchen\s*party\s+ya\s+|kipaimara\s+cha\s+|ubatizo\s+wa\s+|mahafali\s+ya\s+|birthday\s+ya\s+|kikao\s+cha\s+)/i, '')
+        .replace(/^(ndugu\s+yetu\s+|kijana\s+wetu\s+|vijana\s+wetu\s+)/i, '')
+        .replace(/('s\s+)?(send\s*-?\s*off|wedding|harusi|birthday)\s*(celebration|party)?$/i, '')
+        .trim();
+
+      if (!cleanSubject) {
+        cleanSubject = String(rawEvName || '').trim() || (isEn ? 'our beloved one' : 'mpendwa wetu');
+      }
+
+      if (isEn) {
+        return `${typeLabelEn} of our beloved ${cleanSubject}`;
+      }
+      return `${typeLabelSw} ${prepSw} ndugu yetu ${cleanSubject}`;
+    };
+
+    const dynamicEventIntro = getDynamicEventIntro(eventName);
 
     let processedTemplate = templateStr;
 
@@ -1340,8 +1469,8 @@ export default function ContributionManager({
         }
       }
 
-      // Robust protection: If Swahili and missing {tarehe_ya_mwisho}, auto-inject it!
-      if (!isEn && !/\{tarehe_ya_mwisho\}/i.test(processedTemplate)) {
+      // Robust protection: If Swahili and missing {tarehe_ya_mwisho} / {tarehe_ya_mwisho_fupi}, auto-inject it!
+      if (!isEn && !/\{tarehe_ya_mwisho(_fupi)?\}/i.test(processedTemplate)) {
         const matchKeywords = [
           "utafanikisha jambo hili.",
           "utafanikisha jambo hili,",
@@ -1376,6 +1505,9 @@ export default function ContributionManager({
     }
 
     return processedTemplate
+      .replace(/{tukio_la_ndugu}/gi, dynamicEventIntro)
+      .replace(/{tarehe_ya_tukio}/gi, shortEventDateDots)
+      .replace(/{tarehe_ya_mwisho_fupi}/gi, shortDeadlineSlash)
       .replace(/{Mgeni}/g, guestName)
       .replace(/{NAME}/gi, guestName)
       .replace(/{name}/gi, guestName)
@@ -1419,6 +1551,12 @@ export default function ContributionManager({
       title: isEn ? 'Pledge Request (Template 2)' : 'Ombi la Ahadi (Kiolezo cha 2)',
       text: (name: string, evName: string, link: string) => 
         formatTemplate(customPledgeTpl2, name, evName, link)
+    },
+    {
+      id: 'pr-3',
+      title: isEn ? 'Event Approaching (Template 3)' : 'Sherehe Imekaribia (Kiolezo cha 3)',
+      text: (name: string, evName: string, link: string) => 
+        formatTemplate(customPledgeTpl3, name, evName, link)
     }
   ];
 
@@ -1434,6 +1572,12 @@ export default function ContributionManager({
       title: isEn ? 'Payment Reminder (Template 2)' : 'Kumbusho (Kiolezo cha 2)',
       text: (name: string, evName: string, pledge: number, paid: number, bal: number, link: string = '') => 
         formatTemplate(customReminderTpl2, name, evName, link, pledge, paid, bal, 'Reminder')
+    },
+    {
+      id: 'rem-3',
+      title: isEn ? 'Event Approaching — All Unpaid (Template 3)' : 'Kumbusho la Pamoja (Kiolezo cha 3)',
+      text: (name: string, evName: string, pledge: number, paid: number, bal: number, link: string = '') => 
+        formatTemplate(customReminderTpl3, name, evName, link, pledge, paid, bal, 'Reminder')
     }
   ];
 
@@ -1742,7 +1886,8 @@ export default function ContributionManager({
     const link = `${currentOrigin}/?invite=${g.code || g.id}&pledge=true&eventId=${event.id}&lang=${language}`; // Removed tpl, backend handles it
     let text = '';
     if (type === 'Pledge') {
-      text = pledgeRequestTemplates[messageTemplateIndex].text(g.name, event.name || 'Sherehe', link);
+      const tplObj = pledgeRequestTemplates[messageTemplateIndex] || pledgeRequestTemplates[0];
+      text = tplObj.text(g.name, event.name || 'Sherehe', link);
       // For SMS without {Kiungo} in template, let's append it if we are on SMS channel
       if (((channel || sendingChannel).toLowerCase() === 'sms' && includeSmsLink && !text.includes(link)) || (forceAppendLink && !text.includes(link))) {
         text += `\n\nKiungo/Link:\n${link}`;
@@ -1750,13 +1895,15 @@ export default function ContributionManager({
     } else if (type === 'Reminder') {
       const p = g.pledgeAmount || 0;
       const pd = g.paidAmount || 0;
-      text = reminderTemplates[messageTemplateIndex].text(g.name, event.name || 'Sherehe', p, pd, p - pd, link);
+      const tplObj = reminderTemplates[messageTemplateIndex] || reminderTemplates[0];
+      text = tplObj.text(g.name, event.name || 'Sherehe', p, pd, p - pd, link);
       // For SMS without {Kiungo} in template, let's append it if we are on SMS channel
       if (((channel || sendingChannel).toLowerCase() === 'sms' && includeSmsLink && !text.includes(link)) || (forceAppendLink && !text.includes(link))) {
         text += `\n\nKiungo/Link:\n${link}`;
       }
     } else {
-      text = thankTemplates[messageTemplateIndex].text(g.name, event.name || 'Sherehe');
+      const tplObj = thankTemplates[messageTemplateIndex] || thankTemplates[0];
+      text = tplObj.text(g.name, event.name || 'Sherehe');
     }
 
     const currentChannel = channel || sendingChannel.toLowerCase() as 'sms' | 'whatsapp';
@@ -1786,14 +1933,16 @@ export default function ContributionManager({
         setCustomPledgeTpl1(
           isEn 
             ? `Hello {name},\n\nThe family of {host_name} warmly invites you to support our upcoming {event_name} scheduled for {date}.\n\nYour contribution is deeply appreciated and will play a vital role in making this celebration a success. We kindly request you to submit your pledge or contribution by {tarehe_ya_mwisho}.\n\nContribution Details:\n{namba_za_malipo}\n\nThank you for your love and support!`
-            : `Habari {name},\n\nFamilia ya {host_name} inakusalimu kwa unyenyekevu. Tunakuomba ushirikiane nasi kwa mchango wako wa upendo ili kufanikisha tukio letu la {event_name} litakalofanyika tarehe {date}.\n\nMchango wako ni wa thamani kubwa kwetu na utasaidia sana katika maandalizi ya jambo hili. Tunaomba uwasilishe mchango wako kabla ya tarehe {tarehe_ya_mwisho}.\n\nNamba za Michango:\n{namba_za_malipo}\n\nAhsante sana kwa upendo wako na Mungu akubariki!`
+            : `Habari {name},\nFamilia ya {host_name} inakuomba mchango wako wa upendo kufanikisha {event_name} ({date}).\nTafadhali tuma kabla ya {tarehe_ya_mwisho} kupitia:\n{namba_za_malipo}\nAhsante sana, Mungu akubariki!`
         );
-      } else {
+      } else if (messageTemplateIndex === 1) {
         setCustomPledgeTpl2(
           isEn
             ? `Dear {Mgeni},\n\nWe would be honored by your support in planning our upcoming event "{Tukio}".\n\nThank you deeply.`
             : `Ndugu {Mgeni},\n\nTunapokea kwa furaha ahadi za michango kwa ajili ya maandalizi ya tukio la {Tukio}.\n\nAsante muno.`
         );
+      } else {
+        setCustomPledgeTpl3(isEn ? defaultTpl3En : defaultTpl3Sw);
       }
     } else if (subTab === 'reminders') {
       if (messageTemplateIndex === 0) {
@@ -1802,12 +1951,14 @@ export default function ContributionManager({
             ? `Dear {Mgeni},\n\nThis is a friendly reminder regarding your contribution pledge for "{Tukio}".\n\nYour contribution status:\n- Pledged: TZS {Ahadi}\n- Already Paid: TZS {Paid}\n- Outstanding Balance: TZS {Balance}\n\nPlease complete your contribution by {tarehe_ya_mwisho}.\n\nYou can send your contribution via:\n{payment_methods}\n\nThank you for your generous support and God bless you.`
             : `Ndugu {Mgeni},\n\nTunakukumbusha kwa upendo kuhusu ahadi yako ya mchango kwa ajili ya {Tukio}.\n\nTaarifa za mchango:\n\n Ahadi: TZS {Ahadi}\n\n Tayari Umelipa: TZS {Paid}\n\n Salio linalobaki: TZS {Balance}\n\nTafadhali kamilisha mchango wako kabla ya tarehe {tarehe_ya_mwisho}.\n\nUnaweza kutuma kupitia:\n\n{namba_za_malipo}\n\nAhsante sana kwa ushirikiano wako na Mungu akubariki.`
         );
-      } else {
+      } else if (messageTemplateIndex === 1) {
         setCustomReminderTpl2(
           isEn
             ? `Dear {Mgeni},\n\nThis is a respectful reminder to complete your pending outstanding contribution balance to support our event "{Tukio}".\n\nBalance Due: TZS {Balance}\n\nThank you sincerely for your generosity.`
             : `Ndugu {Mgeni},\n\nTunakukumbusha kwa heshima kabisa kukamilisha ahadi yako ya mchango kwa ajili ya kufanikisha tukio la {Tukio}.\n\nSalio linalobaki: TZS {Balance}\n\nAsante sana kwa ukarimu wako.`
         );
+      } else {
+        setCustomReminderTpl3(isEn ? defaultTpl3En : defaultTpl3Sw);
       }
     } else if (subTab === 'thank-you') {
       if (messageTemplateIndex === 0) {
@@ -1873,17 +2024,23 @@ export default function ContributionManager({
       if (messageTemplateIndex === 0) {
         safeLocalStorage.setItem(`kadi_tpl_pledge1_sw_${event.id}`, tplPledge1Sw);
         safeLocalStorage.setItem(`kadi_tpl_pledge1_en_${event.id}`, tplPledge1En);
-      } else {
+      } else if (messageTemplateIndex === 1) {
         safeLocalStorage.setItem(`kadi_tpl_pledge2_sw_${event.id}`, tplPledge2Sw);
         safeLocalStorage.setItem(`kadi_tpl_pledge2_en_${event.id}`, tplPledge2En);
+      } else {
+        safeLocalStorage.setItem(`kadi_tpl_pledge3_sw_${event.id}`, tplPledge3Sw);
+        safeLocalStorage.setItem(`kadi_tpl_pledge3_en_${event.id}`, tplPledge3En);
       }
     } else if (subTab === 'reminders') {
       if (messageTemplateIndex === 0) {
         safeLocalStorage.setItem(`kadi_tpl_rem1_sw_${event.id}`, tplRem1Sw);
         safeLocalStorage.setItem(`kadi_tpl_rem1_en_${event.id}`, tplRem1En);
-      } else {
+      } else if (messageTemplateIndex === 1) {
         safeLocalStorage.setItem(`kadi_tpl_rem2_sw_${event.id}`, tplRem2Sw);
         safeLocalStorage.setItem(`kadi_tpl_rem2_en_${event.id}`, tplRem2En);
+      } else {
+        safeLocalStorage.setItem(`kadi_tpl_rem3_sw_${event.id}`, tplRem3Sw);
+        safeLocalStorage.setItem(`kadi_tpl_rem3_en_${event.id}`, tplRem3En);
       }
     } else if (subTab === 'thank-you') {
       if (messageTemplateIndex === 0) {
@@ -1904,10 +2061,14 @@ export default function ContributionManager({
           pledge1Sw: tplPledge1Sw,
           pledge2En: tplPledge2En,
           pledge2Sw: tplPledge2Sw,
+          pledge3En: tplPledge3En,
+          pledge3Sw: tplPledge3Sw,
           rem1En: tplRem1En,
           rem1Sw: tplRem1Sw,
           rem2En: tplRem2En,
           rem2Sw: tplRem2Sw,
+          rem3En: tplRem3En,
+          rem3Sw: tplRem3Sw,
           thanks1En: tplThanks1En,
           thanks1Sw: tplThanks1Sw,
           thanks2En: tplThanks2En,
@@ -2048,10 +2209,11 @@ export default function ContributionManager({
   const getActiveTemplateValues = () => {
     if (subTab === 'pledge-requests') {
       return {
-        value: messageTemplateIndex === 0 ? customPledgeTpl1 : customPledgeTpl2,
-        setter: messageTemplateIndex === 0 ? setCustomPledgeTpl1 : setCustomPledgeTpl2,
+        value: messageTemplateIndex === 0 ? customPledgeTpl1 : (messageTemplateIndex === 1 ? customPledgeTpl2 : customPledgeTpl3),
+        setter: messageTemplateIndex === 0 ? setCustomPledgeTpl1 : (messageTemplateIndex === 1 ? setCustomPledgeTpl2 : setCustomPledgeTpl3),
         placeholders: [
           { tag: '{name}', label: isEn ? 'Guest Name' : 'Jina la Mgeni' },
+          { tag: '{tukio_la_ndugu}', label: isEn ? 'Event Intro (Wedding/Send Off)' : 'Utangulizi (Harusi/Send Off n.k.)' },
           { tag: '{event_name}', label: isEn ? 'Event Name' : 'Jina la Tukio' },
           { tag: '{host_name}', label: isEn ? 'Host Name' : 'Jina la Mwenyeji' },
           { tag: '{date}', label: isEn ? 'Event Date' : 'Tarehe ya Tukio' },
@@ -2062,10 +2224,11 @@ export default function ContributionManager({
       };
     } else if (subTab === 'reminders') {
       return {
-        value: messageTemplateIndex === 0 ? customReminderTpl1 : customReminderTpl2,
-        setter: messageTemplateIndex === 0 ? setCustomReminderTpl1 : setCustomReminderTpl2,
+        value: messageTemplateIndex === 0 ? customReminderTpl1 : (messageTemplateIndex === 1 ? customReminderTpl2 : customReminderTpl3),
+        setter: messageTemplateIndex === 0 ? setCustomReminderTpl1 : (messageTemplateIndex === 1 ? setCustomReminderTpl2 : setCustomReminderTpl3),
         placeholders: [
           { tag: '{Mgeni}', label: isEn ? 'Guest Name' : 'Jina la Mgeni' },
+          { tag: '{tukio_la_ndugu}', label: isEn ? 'Event Intro (Wedding/Send Off)' : 'Utangulizi (Harusi/Send Off n.k.)' },
           { tag: '{Tukio}', label: isEn ? 'Event Name' : 'Jina la Tukio' },
           { tag: '{Ahadi}', label: isEn ? 'Pledge Amount' : 'Kiasi Kilichoahidiwa' },
           { tag: '{Paid}', label: isEn ? 'Paid Amount' : 'Kiasi Kilicholipwa' },
@@ -3212,6 +3375,7 @@ export default function ContributionManager({
               onClick={() => {
                 setSubTab(tab.id as any);
                 setSelectedGuests([]); // reset selected on change
+                setMessageTemplateIndex(0);
               }}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-mono text-[10.5px] font-bold uppercase transition-all duration-200 cursor-pointer ${
                 isActive 
@@ -4221,7 +4385,7 @@ export default function ContributionManager({
                 <label className="block text-[10px] font-black font-mono text-amber-500 uppercase tracking-widest flex items-center gap-1.5 matches-glow">
                   <span>⚡</span> {isEn ? "Select Message Template (SMS/WhatsApp):" : "Chagua Kiolezo cha Ujumbe (SMS/WhatsApp):"}
                 </label>
-                <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
                   {pledgeRequestTemplates.map((tpl, idx) => (
                     <button
                       key={tpl.id}
@@ -4438,13 +4602,13 @@ export default function ContributionManager({
             </h3>
             <p className="text-slate-400 text-[11px] leading-relaxed">
               {isEn ? (
-                <>This panel targets guests who <strong>have registered their pledge but haven't fully cleared their due balance yet</strong> ({pendingCollectionList.length}).
+                <>This panel targets guests who <strong>haven't finished their contributions ({pendingCollectionList.length})</strong> or <strong>haven't pledged yet ({noPledgeList.length})</strong>.
                 <br/><br/>
                 <strong className="text-amber-400">Strict Safety Rule:</strong> Reminders are dispatched purely as plain-text SMS without any card link, providing a polite and secure balance-due follow-up.</>
               ) : (
-                <>Mawasiliano ya kikundi hiki yanalenga wageni ambao <strong>wameshatoa ahadi ya mchango ila hawajakamilisha malipo yao yote bado</strong> ({pendingCollectionList.length}). 
+                <>Mawasiliano ya kikundi hiki yanalenga wageni ambao <strong>hawajamaliza michango yao ({pendingCollectionList.length})</strong> au <strong>hawajapledge kabisa ({noPledgeList.length})</strong>. 
                 <br/><br/>
-                <strong className="text-amber-400">Sheria Maalum ya Kiratibu:</strong> Ujumbe wa kundi hili huenda peke yake kama SMS/Chat bila kuambatana na kadi wala pledge link, ili kuepuka usumbufu na kuleta kumbusho lililo jikita kwenye salio tu.</>
+                <strong className="text-amber-400">Sheria Maalum ya Kiratibu:</strong> Ujumbe wa kundi hili huenda peke yake kama SMS/Chat bila kuambatana na kadi wala pledge link (labda ukiiwasha mwenyewe), ili kuleta kumbusho safi la mchango.</>
               )}
             </p>
 
@@ -4453,12 +4617,19 @@ export default function ContributionManager({
                 <label className="block text-[10px] font-black font-mono text-amber-500 uppercase tracking-widest flex items-center gap-1.5 matches-glow">
                   <span>⏰</span> {isEn ? "Select Message Template (SMS/WhatsApp):" : "Chagua Kiolezo cha Ujumbe (SMS/WhatsApp):"}
                 </label>
-                <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
                   {reminderTemplates.map((tpl, idx) => (
                     <button
                       key={tpl.id}
                       type="button"
-                      onClick={() => setMessageTemplateIndex(idx)}
+                      onClick={() => {
+                        setMessageTemplateIndex(idx);
+                        if (idx === 2) {
+                          setReminderAudienceFilter('all_unpaid');
+                        } else if (reminderAudienceFilter === 'all_unpaid' || reminderAudienceFilter === 'no_pledge') {
+                          setReminderAudienceFilter('pending');
+                        }
+                      }}
                       className={`text-left p-3 sm:p-4.5 rounded-2xl border text-xs transition-all duration-300 relative flex flex-col justify-between overflow-hidden cursor-pointer ${
                         messageTemplateIndex === idx 
                           ? 'bg-gradient-to-br from-amber-500/15 via-rose-500/5 to-transparent border-amber-500/50 text-white shadow-lg shadow-amber-500/5' 
@@ -4610,23 +4781,63 @@ export default function ContributionManager({
 
           {/* Selection list */}
           <div className="space-y-4">
-            <div className="flex justify-between items-center bg-white/5 p-4 rounded-xl border border-white/5">
-              <h4 className="font-extrabold text-[11px] uppercase font-mono tracking-widest text-slate-300">
-                {isEn ? "Outstanding Balance Directory" : "Wenye Malimbikizo ya Salio (Pending Balance List)"}
-              </h4>
+            <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-3 bg-white/5 p-4 rounded-xl border border-white/5">
+              <div>
+                <h4 className="font-extrabold text-[11px] uppercase font-mono tracking-widest text-slate-300">
+                  {isEn ? "Reminder Recipients Directory" : "Walengwa wa Vikumbusho vya Michango"}
+                </h4>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {[
+                    {
+                      id: 'all_unpaid' as const,
+                      label: isEn
+                        ? `All Unpaid & No Pledge (${allUnpaidAndNoPledgeList.length})`
+                        : `Wote (Hawajamaliza + Hawajapledge: ${allUnpaidAndNoPledgeList.length})`
+                    },
+                    {
+                      id: 'pending' as const,
+                      label: isEn
+                        ? `Incomplete Pledges (${pendingCollectionList.length})`
+                        : `Hawajamaliza Michango (${pendingCollectionList.length})`
+                    },
+                    {
+                      id: 'no_pledge' as const,
+                      label: isEn
+                        ? `No Pledge Yet (${noPledgeList.length})`
+                        : `Hawajapledge Kabisa (${noPledgeList.length})`
+                    }
+                  ].map(filterOpt => (
+                    <button
+                      key={filterOpt.id}
+                      type="button"
+                      onClick={() => {
+                        setReminderAudienceFilter(filterOpt.id);
+                        setSelectedGuests([]);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg font-mono text-[9.5px] font-bold transition cursor-pointer border ${
+                        reminderAudienceFilter === filterOpt.id
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
+                          : 'bg-slate-950/60 text-slate-300 border-white/10 hover:border-amber-500/40'
+                      }`}
+                    >
+                      {filterOpt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <button
                 id="btn-select-all-pending"
-                onClick={() => selectAllCandidates(pendingCollectionList)}
-                className="p-1.5 px-3 bg-white/5 rounded-lg border border-white/5 font-mono text-[9.5px] font-bold text-slate-300 hover:text-white uppercase"
+                onClick={() => selectAllCandidates(displayedReminderList)}
+                className="p-1.5 px-3 bg-white/5 rounded-lg border border-white/5 font-mono text-[9.5px] font-bold text-slate-300 hover:text-white uppercase self-start md:self-center cursor-pointer"
               >
-                {pendingCollectionList.every(x => selectedGuests.includes(x.id)) 
-                  ? (isEn ? 'Deselect All' : 'Zima Wote') 
+                {displayedReminderList.length > 0 && displayedReminderList.every(x => selectedGuests.includes(x.id))
+                  ? (isEn ? 'Deselect All' : 'Zima Wote')
                   : (isEn ? 'Select All' : 'Wote')}
               </button>
             </div>
 
             <div className="max-h-[460px] overflow-y-auto">
-              {renderGeniTable(pendingCollectionList, 'Reminder')}
+              {renderGeniTable(displayedReminderList, 'Reminder')}
             </div>
           </div>
 

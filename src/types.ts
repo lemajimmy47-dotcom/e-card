@@ -29,10 +29,14 @@ export interface EventDetails {
     pledge1Sw?: string;
     pledge2En?: string;
     pledge2Sw?: string;
+    pledge3En?: string;
+    pledge3Sw?: string;
     rem1En?: string;
     rem1Sw?: string;
     rem2En?: string;
     rem2Sw?: string;
+    rem3En?: string;
+    rem3Sw?: string;
     thanks1En?: string;
     thanks1Sw?: string;
     thanks2En?: string;
