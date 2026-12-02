@@ -1526,14 +1526,18 @@ function getParamsForCount(count: number, guestData: any, eventData: any, fallba
   ];
 
   if (Array.isArray(incomingParams) && incomingParams.length > 0) {
+    const cleanedIncoming = [...incomingParams];
+    if (count === 12 && cleanedIncoming.length > 12 && String(cleanedIncoming[2] || "").trim() === "") {
+      cleanedIncoming.splice(2, 1);
+    }
     for (let i = 0; i < count; i++) {
-      if (i < incomingParams.length) {
-        const val = String(incomingParams[i] || "").trim();
+      if (i < cleanedIncoming.length) {
+        const val = String(cleanedIncoming[i] || "").trim();
         const placeholderRegex = /^\{\{[a-zA-Z0-9_\-Hh]+\}\}|\{[a-zA-Z0-9_\-Hh]+\}$/;
         if ((!val || placeholderRegex.test(val)) && i < standardValues.length) {
           resolvedParams.push(standardValues[i]);
         } else {
-          resolvedParams.push(incomingParams[i]);
+          resolvedParams.push(cleanedIncoming[i]);
         }
       } else if (i < standardValues.length) {
         resolvedParams.push(standardValues[i]);

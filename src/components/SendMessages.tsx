@@ -1777,6 +1777,35 @@ Piga / WhatsApp: 0653578184`);
         const isEn = language === 'en';
         const resolvedEventName = (event.title || event.name || (isEn ? "Our Event" : "Sherehe yetu")).trim();
         const resolvedHostName = (event.hostName || (isEn ? "Our Family" : "Familia yetu")).trim();
+        const kMode = getKipaimaraModeForEvent(event);
+        const kChurch = (event.smsTemplates?.kipaimaraChurchName || '').trim();
+        const kSvcDate = (event.smsTemplates?.kipaimaraServiceDate || '').trim();
+        const kSvcTime = (event.smsTemplates?.kipaimaraServiceTime || '').trim();
+        const kMentionPrior = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
+        const fmtKDate = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('.') : d);
+
+        let metaEventName = resolvedEventName;
+        if (checkIsKipaimaraEvent(event) && messageType === 'invitation') {
+          if (kMode === 'celebration_only') {
+            const base = /^(sherehe\s+ya|celebration)/i.test(resolvedEventName)
+              ? resolvedEventName
+              : (isEn ? `Confirmation Celebration of ${resolvedEventName}` : `Sherehe ya Pongezi ya ${resolvedEventName}`);
+            metaEventName = kMentionPrior && kSvcDate
+              ? `${base} (${isEn ? 'service on' : 'ibada tar'} ${fmtKDate(kSvcDate)})`
+              : base;
+          } else if (kMode === 'same_day' || kMode === 'separate_dates') {
+            metaEventName = /^(ibada|confirmation)/i.test(resolvedEventName)
+              ? resolvedEventName
+              : (isEn ? `Confirmation Service & Celebration of ${resolvedEventName}` : `Ibada na Sherehe ya ${resolvedEventName}`);
+          }
+        }
+
+        const baseVenueStr = event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe"));
+        const metaVenueStr = (checkIsKipaimaraEvent(event) && messageType === 'invitation' && kMode !== 'celebration_only' && (kChurch || kSvcTime || kSvcDate))
+          ? `${baseVenueStr} | ${isEn ? 'Service' : 'Ibada'}: ${[kMode === 'separate_dates' && kSvcDate ? fmtKDate(kSvcDate) : '', kSvcTime, kChurch].filter(Boolean).join(' ')}`
+          : baseVenueStr;
 
         const replacements: { [key: string]: string } = {
           '{mgeni}': target.name,
@@ -1793,16 +1822,16 @@ Piga / WhatsApp: 0653578184`);
           '{{2}}': resolvedHostName,
           '{2}': resolvedHostName,
           '{{host_name}}': resolvedHostName,
-          '{sherehe}': resolvedEventName,
-          '{event_name}': resolvedEventName,
-          '{eventName}': resolvedEventName,
-          '{eventTitle}': resolvedEventName,
-          '{title}': resolvedEventName,
-          '{tukio}': resolvedEventName,
-          '{Tukio}': resolvedEventName,
-          '{{3}}': resolvedEventName,
-          '{3}': resolvedEventName,
-          '{{event_name}}': resolvedEventName,
+          '{sherehe}': metaEventName,
+          '{event_name}': metaEventName,
+          '{eventName}': metaEventName,
+          '{eventTitle}': metaEventName,
+          '{title}': metaEventName,
+          '{tukio}': metaEventName,
+          '{Tukio}': metaEventName,
+          '{{3}}': metaEventName,
+          '{3}': metaEventName,
+          '{{event_name}}': metaEventName,
           '{tarehe}': event.date || "26/11/2026",
           '{date}': event.date || "26/11/2026",
           '{eventDate}': event.date || "26/11/2026",
@@ -1812,24 +1841,12 @@ Piga / WhatsApp: 0653578184`);
           '{muda}': `${event.time || "12:00"} ${formattedPeriod}`,
           '{time}': `${event.time || "12:00"} ${formattedPeriod}`,
           '{eventTime}': `${event.time || "12:00"} ${formattedPeriod}`,
-          '{{5}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-          '{5}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-          '{{venue}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-          '{ukumbi}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-          '{venue}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-          '{eventHall}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+          '{{5}}': metaVenueStr,
+          '{5}': metaVenueStr,
+          '{{venue}}': metaVenueStr,
+          '{ukumbi}': metaVenueStr,
+          '{venue}': metaVenueStr,
+          '{eventHall}': metaVenueStr,
           '{mahali}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
           '{mahali_ukumbi}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
           '{location}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
@@ -1891,7 +1908,18 @@ Piga / WhatsApp: 0653578184`);
         const regex = /\{\{[0-9]+\}\}|\{\{[a-zA-Z0-9_\-Hh]+\}\}|\{[a-zA-Z0-9_\-Hh]+\}/g;
         const matches = (rawTemplate.match(regex) || []).filter(match => {
           const lower = match.toLowerCase();
-          return !lower.includes('link') && !lower.includes('kiungo') && !lower.includes('url');
+          return (
+            !lower.includes('link') &&
+            !lower.includes('kiungo') &&
+            !lower.includes('url') &&
+            !lower.includes('kipaimara_note') &&
+            !lower.includes('ratiba_ibada') &&
+            lower !== '{kanisa}' &&
+            lower !== '{church}' &&
+            lower !== '{tarehe_ibada}' &&
+            lower !== '{muda_ibada}' &&
+            lower !== '{mkipaimara}'
+          );
         });
         templateParams = matches.map(match => {
           const val = replacements[match];
@@ -2110,6 +2138,35 @@ Piga / WhatsApp: 0653578184`);
       const isEn = language === 'en';
       const resolvedEventName = (event.title || event.name || (isEn ? "Our Event" : "Sherehe yetu")).trim();
       const resolvedHostName = (event.hostName || (isEn ? "Our Family" : "Familia yetu")).trim();
+      const kModeBulk = getKipaimaraModeForEvent(event);
+      const kChurchBulk = (event.smsTemplates?.kipaimaraChurchName || '').trim();
+      const kSvcDateBulk = (event.smsTemplates?.kipaimaraServiceDate || '').trim();
+      const kSvcTimeBulk = (event.smsTemplates?.kipaimaraServiceTime || '').trim();
+      const kMentionPriorBulk = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
+      const fmtKDateBulk = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('.') : d);
+
+      let metaEventNameBulk = resolvedEventName;
+      if (checkIsKipaimaraEvent(event) && messageType === 'invitation') {
+        if (kModeBulk === 'celebration_only') {
+          const base = /^(sherehe\s+ya|celebration)/i.test(resolvedEventName)
+            ? resolvedEventName
+            : (isEn ? `Confirmation Celebration of ${resolvedEventName}` : `Sherehe ya Pongezi ya ${resolvedEventName}`);
+          metaEventNameBulk = kMentionPriorBulk && kSvcDateBulk
+            ? `${base} (${isEn ? 'service on' : 'ibada tar'} ${fmtKDateBulk(kSvcDateBulk)})`
+            : base;
+        } else if (kModeBulk === 'same_day' || kModeBulk === 'separate_dates') {
+          metaEventNameBulk = /^(ibada|confirmation)/i.test(resolvedEventName)
+            ? resolvedEventName
+            : (isEn ? `Confirmation Service & Celebration of ${resolvedEventName}` : `Ibada na Sherehe ya ${resolvedEventName}`);
+        }
+      }
+
+      const baseVenueBulk = event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+        ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+        : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe"));
+      const metaVenueBulk = (checkIsKipaimaraEvent(event) && messageType === 'invitation' && kModeBulk !== 'celebration_only' && (kChurchBulk || kSvcTimeBulk || kSvcDateBulk))
+        ? `${baseVenueBulk} | ${isEn ? 'Service' : 'Ibada'}: ${[kModeBulk === 'separate_dates' && kSvcDateBulk ? fmtKDateBulk(kSvcDateBulk) : '', kSvcTimeBulk, kChurchBulk].filter(Boolean).join(' ')}`
+        : baseVenueBulk;
 
       const replacements: { [key: string]: string } = {
         '{mgeni}': guest.name,
@@ -2126,16 +2183,16 @@ Piga / WhatsApp: 0653578184`);
         '{{2}}': resolvedHostName,
         '{2}': resolvedHostName,
         '{{host_name}}': resolvedHostName,
-        '{sherehe}': resolvedEventName,
-        '{event_name}': resolvedEventName,
-        '{eventName}': resolvedEventName,
-        '{eventTitle}': resolvedEventName,
-        '{title}': resolvedEventName,
-        '{tukio}': resolvedEventName,
-        '{Tukio}': resolvedEventName,
-        '{{3}}': resolvedEventName,
-        '{3}': resolvedEventName,
-        '{{event_name}}': resolvedEventName,
+        '{sherehe}': metaEventNameBulk,
+        '{event_name}': metaEventNameBulk,
+        '{eventName}': metaEventNameBulk,
+        '{eventTitle}': metaEventNameBulk,
+        '{title}': metaEventNameBulk,
+        '{tukio}': metaEventNameBulk,
+        '{Tukio}': metaEventNameBulk,
+        '{{3}}': metaEventNameBulk,
+        '{3}': metaEventNameBulk,
+        '{{event_name}}': metaEventNameBulk,
         '{tarehe}': event.date || "26/11/2026",
         '{date}': event.date || "26/11/2026",
         '{eventDate}': event.date || "26/11/2026",
@@ -2145,24 +2202,12 @@ Piga / WhatsApp: 0653578184`);
         '{muda}': `${event.time || "12:00"} ${formattedPeriod}`,
         '{time}': `${event.time || "12:00"} ${formattedPeriod}`,
         '{eventTime}': `${event.time || "12:00"} ${formattedPeriod}`,
-        '{{5}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-        '{5}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-        '{{venue}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-        '{ukumbi}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-        '{venue}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-        '{eventHall}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+        '{{5}}': metaVenueBulk,
+        '{5}': metaVenueBulk,
+        '{{venue}}': metaVenueBulk,
+        '{ukumbi}': metaVenueBulk,
+        '{venue}': metaVenueBulk,
+        '{eventHall}': metaVenueBulk,
         '{mahali}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
         '{mahali_ukumbi}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
         '{location}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
@@ -2224,7 +2269,18 @@ Piga / WhatsApp: 0653578184`);
       const regex = /\{\{[0-9]+\}\}|\{\{[a-zA-Z0-9_\-Hh]+\}\}|\{[a-zA-Z0-9_\-Hh]+\}/g;
       const matches = (rawTemplate.match(regex) || []).filter(match => {
         const lower = match.toLowerCase();
-        return !lower.includes('link') && !lower.includes('kiungo') && !lower.includes('url');
+        return (
+          !lower.includes('link') &&
+          !lower.includes('kiungo') &&
+          !lower.includes('url') &&
+          !lower.includes('kipaimara_note') &&
+          !lower.includes('ratiba_ibada') &&
+          lower !== '{kanisa}' &&
+          lower !== '{church}' &&
+          lower !== '{tarehe_ibada}' &&
+          lower !== '{muda_ibada}' &&
+          lower !== '{mkipaimara}'
+        );
       });
       templateParams = matches.map(match => {
         const val = replacements[match];
