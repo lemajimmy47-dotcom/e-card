@@ -280,15 +280,25 @@ export function drawCardToCanvas(
     ctx.arc(w / 2, h / 2, Math.min(w, h) * 0.35, 0, Math.PI * 2);
     ctx.fill();
 
+    const isKipaimara =
+      (event.senderId || '').toUpperCase().includes('KIPAIMARA') ||
+      (event.eventType || '').toUpperCase().includes('KIPAIMARA') ||
+      (event.name || '').toLowerCase().includes('kipaimara');
+    const kipaimaraMode = event.smsTemplates?.kipaimaraMode || 'same_day';
+    const churchName = event.smsTemplates?.kipaimaraChurchName || '';
+    const serviceDate = event.smsTemplates?.kipaimaraServiceDate || '';
+    const serviceTime = event.smsTemplates?.kipaimaraServiceTime || '';
+    const mentionPriorService = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
+
     // 4. Draw Header/Header Quote
     ctx.fillStyle = settings.textColor;
     ctx.textAlign = 'center';
     ctx.font = `italic 300 ${h * 0.024}px "${settings.fontFamily || 'Inter'}", sans-serif`;
-    ctx.fillText("Mwaliko wa Kipekee", w / 2, h * 0.07);
+    ctx.fillText(isKipaimara ? "Mwaliko wa Kipaimara" : "Mwaliko wa Kipekee", w / 2, h * 0.07);
 
     // 5. Draw Sender ID & Title
     ctx.font = `bold ${h * 0.052}px "${settings.fontFamily || 'Inter'}", sans-serif`;
-    ctx.fillText(event.senderId || 'SEND OFF', w / 2, h * 0.15);
+    ctx.fillText(event.senderId || (isKipaimara ? 'KIPAIMARA' : 'SEND OFF'), w / 2, h * 0.15);
 
     // Decorator line
     ctx.strokeStyle = settings.textColor;
@@ -313,21 +323,45 @@ export function drawCardToCanvas(
     }
 
     ctx.font = `500 ${h * 0.024}px "${settings.fontFamily || 'Inter'}", sans-serif`;
-    ctx.fillText("Inakukaribisha katika sherehe ya", w / 2, h * 0.38);
+    const inviteIntro = isKipaimara
+      ? (kipaimaraMode === 'celebration_only'
+        ? "Inakukaribisha katika sherehe ya pongezi ya"
+        : "Inamshukuru Mungu na kukukaribisha katika")
+      : "Inakukaribisha katika sherehe ya";
+    ctx.fillText(inviteIntro, w / 2, h * 0.38);
 
     ctx.font = `bold italic ${h * 0.046}px "${settings.fontFamily || 'Inter'}", sans-serif`;
     ctx.fillText(event.name || "[Jina la Sherehe / Event Name]", w / 2, h * 0.44);
 
     // 7. Event Meta Info Panel (Time, Date, Place)
-    ctx.font = `bold ${h * 0.024}px "${settings.fontFamily || 'Inter'}", sans-serif`;
+    ctx.font = `bold ${h * 0.023}px "${settings.fontFamily || 'Inter'}", sans-serif`;
     ctx.fillStyle = settings.textColor;
-    ctx.fillText(`TAREHE: ${event.date || 'DD/MM/YYYY'}`, w / 2, h * 0.52);
-    ctx.fillText(`SAA: ${event.time || '12:00'} ${event.period || ''}`, w / 2, h * 0.56);
-    ctx.fillText(`UKUMBI: ${event.eventHallName || '[Jina la Ukumbi / Venue]'}`, w / 2, h * 0.60);
+    let metaY = h * 0.50;
+    const stepY = h * 0.036;
+
+    if (isKipaimara && kipaimaraMode === 'same_day' && (churchName || serviceTime)) {
+      ctx.fillText(`IBADA: ${churchName || 'Kanisani'}${serviceTime ? ` (${serviceTime})` : ''}`, w / 2, metaY);
+      metaY += stepY;
+    } else if (isKipaimara && kipaimaraMode === 'separate_dates' && (serviceDate || churchName)) {
+      ctx.fillText(`IBADA: ${serviceDate || ''}${serviceTime ? ` ${serviceTime}` : ''}${churchName ? ` - ${churchName}` : ''}`.trim(), w / 2, metaY);
+      metaY += stepY;
+    } else if (isKipaimara && kipaimaraMode === 'celebration_only' && mentionPriorService && serviceDate) {
+      ctx.font = `italic ${h * 0.020}px "${settings.fontFamily || 'Inter'}", sans-serif`;
+      ctx.fillText(`(Ibada ya Kipaimara ilifanyika: ${serviceDate})`, w / 2, metaY);
+      ctx.font = `bold ${h * 0.023}px "${settings.fontFamily || 'Inter'}", sans-serif`;
+      metaY += stepY;
+    }
+
+    ctx.fillText(`TAREHE${isKipaimara ? ' YA SHEREHE' : ''}: ${event.date || 'DD/MM/YYYY'}`, w / 2, metaY);
+    metaY += stepY;
+    ctx.fillText(`SAA: ${event.time || '12:00'} ${event.period || ''}`, w / 2, metaY);
+    metaY += stepY;
+    ctx.fillText(`UKUMBI: ${event.eventHallName || '[Jina la Ukumbi / Venue]'}`, w / 2, metaY);
+    metaY += stepY;
     
     if (event.dressCode) {
-      ctx.font = `italic ${h * 0.022}px "${settings.fontFamily || 'Inter'}", sans-serif`;
-      ctx.fillText(`Mavazi (Dress Code): ${event.dressCode}`, w / 2, h * 0.64);
+      ctx.font = `italic ${h * 0.021}px "${settings.fontFamily || 'Inter'}", sans-serif`;
+      ctx.fillText(`Mavazi (Dress Code): ${event.dressCode}`, w / 2, metaY);
     }
 
     renderOverlays();

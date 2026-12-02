@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Heart, Gift, Mail, Briefcase, Coins, Ticket, ArrowLeft } from 'lucide-react';
+import { Heart, Gift, Mail, Briefcase, Coins, Ticket, ArrowLeft, Sparkles } from 'lucide-react';
 
 interface CreateEventPageProps {
   onSelect: (typeID: string, defaultName: string, defaultHall: string) => void;
@@ -27,6 +27,15 @@ export default function CreateEventPage({ onSelect, onBack, language }: CreateEv
       iconColor: 'bg-purple-500/10 text-purple-400 border border-purple-500/20',
       defaultName: language === 'sw' ? 'Send Off ya Diana Fidelis' : 'Diana\'s Send Off Celebration',
       defaultHall: language === 'sw' ? 'Mwalimu Nyerere Convention Centre' : 'Mwalimu Nyerere Convention Centre'
+    },
+    {
+      typeID: 'KIPAIMARA',
+      title: 'KIPAIMARA',
+      subtitle: language === 'sw' ? 'Ibada & Sherehe ya Kipaimara' : 'Confirmation Mass & Celebration',
+      icon: Sparkles,
+      iconColor: 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20',
+      defaultName: language === 'sw' ? 'Kipaimara cha Daniel Lema' : 'Confirmation of Daniel Lema',
+      defaultHall: language === 'sw' ? 'Parokia / Ukumbi wa Sherehe' : 'Parish / Celebration Hall'
     },
     {
       typeID: 'MWALIKO',

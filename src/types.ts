@@ -55,6 +55,12 @@ export interface EventDetails {
     meetingDay?: string;
     meetingDate?: string;
     meetingTime?: string;
+    kipaimaraMode?: 'celebration_only' | 'same_day' | 'separate_dates';
+    kipaimaraCandidateName?: string;
+    kipaimaraServiceDate?: string;
+    kipaimaraServiceTime?: string;
+    kipaimaraChurchName?: string;
+    kipaimaraMentionPriorService?: boolean;
   } | null;
 
   paymentMethods?: {

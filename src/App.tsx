@@ -1380,6 +1380,7 @@ export default function App() {
               const newEvent: EventDetails = {
                 id: Math.floor(100000 + Math.random() * 900000).toString(),
                 senderId: typeID,
+                eventType: typeID,
                 name: '',
                 date: '',
                 time: '',
@@ -1397,6 +1398,7 @@ export default function App() {
                 eventImgUrl: '',
                 contributionsEnabled: true,
                 fundraisingGoal: 5000000,
+                ...(typeID === 'KIPAIMARA' ? { smsTemplates: { kipaimaraMode: 'same_day' } } : {})
               };
               setDraftEvent(newEvent);
             }} 
