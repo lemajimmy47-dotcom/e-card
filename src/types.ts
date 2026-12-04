@@ -128,7 +128,7 @@ export interface TemplateSettings {
   cardTypeY: number;
   cardTypeSize: number;
   cardTypeColor?: string; // Custom color for card type badge
-  orientation?: 'portrait' | 'landscape';
+  orientation?: 'portrait' | 'landscape' | 'square';
 }
 
 export interface ContributionCardTemplate {

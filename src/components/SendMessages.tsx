@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Send, RefreshCw, CheckCircle, MessageCircle, AlertCircle, PlayCircle, ArrowRight, X, Clipboard, Check, ExternalLink, Smartphone, MessageSquare, Search, User, Filter, Zap, Clock, Eye, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
 import { EventDetails, Guest, TemplateSettings } from '../types';
-import { drawCardToCanvas, generateGuestCardImage, preloadImage } from '../utils/canvasHelper';
+import { drawCardToCanvas, generateGuestCardImage, getCardDimensions, preloadImage } from '../utils/canvasHelper';
 import { safeLocalStorage } from '../utils/storage';
 import { convertWebPToJpeg } from '../utils/imageUtils';
 import { isStatusSent } from '../utils/statusHelper';
@@ -105,9 +105,9 @@ export default function SendMessages({ event, settings, guests, language, onUpda
     const guest = activeSendTarget.guest;
     const canvas = document.createElement('canvas');
     
-    const scaleFactor = 3;
-    canvas.width = (settings.orientation === 'landscape' ? 600 : 450) * scaleFactor;
-    canvas.height = (settings.orientation === 'landscape' ? 450 : 600) * scaleFactor;
+    const dims = getCardDimensions(settings.orientation, 3);
+    canvas.width = dims.width;
+    canvas.height = dims.height;
     setModalImageLoaded(false);
     drawCardToCanvas(
       canvas, 

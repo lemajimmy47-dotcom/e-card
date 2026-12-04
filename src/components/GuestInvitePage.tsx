@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { Phone, MessageCircle } from 'lucide-react';
 import { EventDetails, TemplateSettings, Guest } from '../types';
-import { drawCardToCanvas } from '../utils/canvasHelper';
+import { drawCardToCanvas, getCardDimensions } from '../utils/canvasHelper';
 import { useLanguage } from '../context/LanguageContext';
 
 interface GuestInvitePageProps {
@@ -117,9 +117,9 @@ export default function GuestInvitePage({ guest, event, settings, viewMode: prop
 
   useEffect(() => {
     const canvas = document.createElement('canvas');
-    const scaleFactor = 3;
-    canvas.width = (settings.orientation === 'landscape' ? 600 : 450) * scaleFactor;
-    canvas.height = (settings.orientation === 'landscape' ? 450 : 600) * scaleFactor;
+    const dims = getCardDimensions(settings.orientation, 3);
+    canvas.width = dims.width;
+    canvas.height = dims.height;
     
     drawCardToCanvas(
         canvas, 

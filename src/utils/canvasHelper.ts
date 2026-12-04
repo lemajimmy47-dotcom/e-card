@@ -96,6 +96,63 @@ function getOrCreateQRImage(text: string, callback: (img: HTMLImageElement) => v
   preloadQRImage(text).then(callback);
 }
 
+export type CardOrientation = 'portrait' | 'landscape' | 'square';
+
+export function getCardDimensions(orientation?: CardOrientation, scaleFactor: number = 1) {
+  if (orientation === 'landscape') {
+    return {
+      baseW: 600,
+      baseH: 450,
+      width: Math.round(600 * scaleFactor),
+      height: Math.round(450 * scaleFactor),
+    };
+  }
+  if (orientation === 'square') {
+    return {
+      baseW: 600,
+      baseH: 600,
+      width: Math.round(600 * scaleFactor),
+      height: Math.round(600 * scaleFactor),
+    };
+  }
+  return {
+    baseW: 450,
+    baseH: 600,
+    width: Math.round(450 * scaleFactor),
+    height: Math.round(600 * scaleFactor),
+  };
+}
+
+function drawBackgroundImagePreserveAspect(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  w: number,
+  h: number
+) {
+  const iw = img.naturalWidth || img.width || w;
+  const ih = img.naturalHeight || img.height || h;
+  if (!iw || !ih) {
+    ctx.drawImage(img, 0, 0, w, h);
+    return;
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+
+  const imgRatio = iw / ih;
+  const canvasRatio = w / h;
+  const useCover = Math.abs(imgRatio - canvasRatio) <= 0.15;
+  const scale = useCover ? Math.max(w / iw, h / ih) : Math.min(w / iw, h / ih);
+  const drawW = iw * scale;
+  const drawH = ih * scale;
+  const dx = (w - drawW) / 2;
+  const dy = (h - drawH) / 2;
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+  ctx.restore();
+}
+
 export function drawCardToCanvas(
   canvas: HTMLCanvasElement,
   event: EventDetails,
@@ -126,7 +183,7 @@ export function drawCardToCanvas(
 
   // Render overlay items (Guest Name, QR Code, and Card Type Badge)
   const renderOverlays = () => {
-    const baseW = settings.orientation === 'landscape' ? 600 : 450;
+    const { baseW } = getCardDimensions(settings.orientation, 1);
     const scale = w / baseW;
     // 1. Draw Dynamic Guest Name
     ctx.save();
@@ -232,7 +289,7 @@ export function drawCardToCanvas(
     if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
       // Draw synchronously immediately! This prevents flickering and lag
       ctx.clearRect(0, 0, w, h);
-      ctx.drawImage(cachedImg, 0, 0, w, h);
+      drawBackgroundImagePreserveAspect(ctx, cachedImg, w, h);
       renderOverlays();
       if (onImageLoaded) onImageLoaded();
     } else {
@@ -244,7 +301,7 @@ export function drawCardToCanvas(
       
       img.onload = () => {
         ctx.clearRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
+        drawBackgroundImagePreserveAspect(ctx, img, w, h);
         renderOverlays();
         if (onImageLoaded) onImageLoaded();
       };
@@ -410,9 +467,9 @@ export async function generateGuestCardImage(
 ): Promise<string> {
   return new Promise((resolve) => {
     const canvas = document.createElement('canvas');
-    const isLandscape = settings.orientation === 'landscape';
-    canvas.width = isLandscape ? 800 : 600;
-    canvas.height = isLandscape ? 600 : 800;
+    const dims = getCardDimensions(settings.orientation, 1.6);
+    canvas.width = dims.width;
+    canvas.height = dims.height;
 
     let resolved = false;
     const timeout = setTimeout(() => {
@@ -436,7 +493,7 @@ export async function generateGuestCardImage(
             resolved = true;
             clearTimeout(timeout);
             try {
-              const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
               resolve(dataUrl);
             } catch (e) {
               console.error("[canvasHelper] Error exporting canvas to dataUrl", e);

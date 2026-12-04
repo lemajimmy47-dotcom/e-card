@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useMemo, useDeferredValue } from 'r
 import { motion, AnimatePresence } from 'motion/react';
 import { Users, UserPlus, FileSpreadsheet, Search, Check, FileText, ArrowRight, Eye, Trash2, X, Download, Upload, ArrowUpDown, ArrowUp, ArrowDown, LayoutGrid, ChevronLeft, ChevronRight, Image as ImageIcon, Printer, AlertTriangle, MessageCircle, Smartphone } from 'lucide-react';
 import { EventDetails, TemplateSettings, Guest } from '../types';
-import { drawCardToCanvas } from '../utils/canvasHelper';
+import { drawCardToCanvas, getCardDimensions } from '../utils/canvasHelper';
 import { useLanguage } from '../context/LanguageContext';
 import { isStatusSent } from '../utils/statusHelper';
 import { safeLocalStorage } from '../utils/storage';
@@ -57,9 +57,9 @@ function LazyGuestCardImage({ guest, event, settings, className }: LazyGuestCard
     let active = true;
     const canvas = document.createElement('canvas');
     // Scale factor 1.2 is lightweight and crystal clear for thumbnail grid cards, avoiding CPU freezing
-    const scaleFactor = 1.2;
-    canvas.width = (settings.orientation === 'landscape' ? 600 : 450) * scaleFactor;
-    canvas.height = (settings.orientation === 'landscape' ? 450 : 600) * scaleFactor;
+    const dims = getCardDimensions(settings.orientation, 1.2);
+    canvas.width = dims.width;
+    canvas.height = dims.height;
     
     const effectiveType = (!guest.cardType || guest.cardType.toUpperCase().trim() === 'UNCLASSIFIED') ? 'WAKWE' : guest.cardType;
     drawCardToCanvas(
@@ -105,9 +105,9 @@ function LazyGuestCardImage({ guest, event, settings, className }: LazyGuestCard
 
 const getCardImageUrlOnDemand = (g: Guest, event: EventDetails, settings: TemplateSettings): string => {
   const canvas = document.createElement('canvas');
-  const scaleFactor = 3;
-  canvas.width = (settings.orientation === 'landscape' ? 600 : 450) * scaleFactor;
-  canvas.height = (settings.orientation === 'landscape' ? 450 : 600) * scaleFactor;
+  const dims = getCardDimensions(settings.orientation, 3);
+  canvas.width = dims.width;
+  canvas.height = dims.height;
   const effectiveType = (!g.cardType || g.cardType.toUpperCase().trim() === 'UNCLASSIFIED') ? 'WAKWE' : g.cardType;
   drawCardToCanvas(
     canvas,
@@ -1229,7 +1229,7 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
 
           .card-image {
             width: 100%;
-            aspect-ratio: 3/4;
+            aspect-ratio: ${settings.orientation === 'landscape' ? '4/3' : (settings.orientation === 'square' ? '1/1' : '3/4')};
             object-fit: cover;
             border-radius: 10px;
             border: 1px solid rgba(0,0,0,0.06);
@@ -2504,13 +2504,22 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
               </div>
 
               {/* Dynamic canvas drawing preview */}
-              <div id="preview" className={`relative border-4 border-white/15 rounded-2xl shadow-xl overflow-hidden bg-white w-full ${settings.orientation === 'landscape' ? 'aspect-[4/3] max-w-[340px]' : 'aspect-[3/4] max-w-[280px]'}`}>
-                <canvas 
-                  ref={previewCanvasRef} 
-                  width={(settings.orientation === 'landscape' ? 600 : 450) * 3} 
-                  height={(settings.orientation === 'landscape' ? 450 : 600) * 3} 
-                  className="w-full h-auto block"
-                />
+              {(() => {
+                const modalDims = getCardDimensions(settings.orientation, 3);
+                const modalAspect =
+                  settings.orientation === 'landscape'
+                    ? 'aspect-[4/3] max-w-[360px]'
+                    : settings.orientation === 'square'
+                      ? 'aspect-square max-w-[330px]'
+                      : 'aspect-[3/4] max-w-[280px]';
+                return (
+                  <div id="preview" className={`relative border-4 border-white/15 rounded-2xl shadow-xl overflow-hidden bg-white w-full ${modalAspect}`}>
+                    <canvas 
+                      ref={previewCanvasRef} 
+                      width={modalDims.width} 
+                      height={modalDims.height} 
+                      className="w-full h-auto block"
+                    />
                 {/* Transparent 'PREVIEW MODE' watermark overlay */}
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center select-none z-30 overflow-hidden">
                   <div className="transform -rotate-45 border-3 border-slate-900/15 rounded-xl px-5 py-2 bg-white/10 shadow-inner backdrop-blur-[1px]">
@@ -2520,6 +2529,8 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
                   </div>
                 </div>
               </div>
+                );
+              })()}
 
               <div className="w-full flex gap-3 text-xs">
                 <button
@@ -2707,7 +2718,7 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
                             style={{ contentVisibility: 'auto', containIntrinsicSize: '200px 280px' }}
                             className="bg-white/5 border border-white/10 rounded-2xl p-2.5 flex flex-col space-y-2 hover:border-blue-500/40 hover:bg-white/10 transition group"
                           >
-                            <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[#faf8f5] shadow border border-white/5 select-none pointer-events-none">
+                            <div className={`relative rounded-xl overflow-hidden bg-[#faf8f5] shadow border border-white/5 select-none pointer-events-none ${settings.orientation === 'landscape' ? 'aspect-[4/3]' : (settings.orientation === 'square' ? 'aspect-square' : 'aspect-[3/4]')}`}>
                               <LazyGuestCardImage 
                                 guest={g} 
                                 event={event} 
@@ -2777,7 +2788,7 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
 
                         {/* Slide Card visual wrapper */}
                         <div className="flex flex-col items-center space-y-3 shrink-0 max-w-sm w-full">
-                          <div className="relative aspect-[3/4] border-4 border-white/15 rounded-2xl shadow-2xl overflow-hidden bg-white w-full max-w-[270px]">
+                          <div className={`relative border-4 border-white/15 rounded-2xl shadow-2xl overflow-hidden bg-white w-full ${settings.orientation === 'landscape' ? 'aspect-[4/3] max-w-[340px]' : (settings.orientation === 'square' ? 'aspect-square max-w-[310px]' : 'aspect-[3/4] max-w-[270px]')}`}>
                             <LazyGuestCardImage 
                               guest={activeGuest} 
                               event={event} 
