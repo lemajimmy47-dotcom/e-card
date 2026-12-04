@@ -86,8 +86,16 @@ export default function TemplatesSelector({ event, settings, onSave, onNext }: T
   const settingsStr = JSON.stringify(settings);
   useEffect(() => {
     const parsed = JSON.parse(settingsStr);
-    setLocalSettings(parsed);
-    setSelectedPresetId(parsed.imageUrl?.startsWith('data:') ? 'custom-uploaded' : 'send-off');
+    setLocalSettings({
+      ...parsed,
+      orientation: parsed.orientation || 'portrait',
+    });
+    if (parsed.imageUrl?.startsWith('data:')) {
+      setSelectedPresetId('custom-uploaded');
+    } else {
+      const matchedPreset = CARD_PRESETS.find(p => p.bgColor === parsed.imageUrl);
+      setSelectedPresetId(matchedPreset ? matchedPreset.id : 'send-off');
+    }
   }, [settingsStr, event.id]);
 
   // Re-draw canvas on localSettings change or event change

@@ -622,7 +622,7 @@ export default function App() {
     if (templateSettings) {
       const isLegacyFlat = ('imageUrl' in templateSettings) && !('default' in templateSettings);
       if (isLegacyFlat) {
-        const { imageUrl, textColor, fontFamily, guestNameX, guestNameY, guestNameSize, guestNameColor, qrCodeX, qrCodeY, qrCodeSize, qrCodeColor, cardTypeX, cardTypeY, cardTypeSize, cardTypeColor, ...rest } = templateSettings as any;
+        const { imageUrl, textColor, fontFamily, guestNameX, guestNameY, guestNameSize, guestNameColor, qrCodeX, qrCodeY, qrCodeSize, qrCodeColor, cardTypeX, cardTypeY, cardTypeSize, cardTypeColor, orientation, ...rest } = templateSettings as any;
         updatedMap = {
           ...rest,
           default: {
@@ -641,11 +641,12 @@ export default function App() {
             cardTypeY: cardTypeY ?? 15,
             cardTypeSize: cardTypeSize ?? 14,
             cardTypeColor: cardTypeColor ?? '#fbbf24',
+            orientation: orientation || 'portrait',
           }
         };
       } else {
         updatedMap = { ...templateSettings as Record<string, any> };
-        const parentKeys = ['imageUrl', 'textColor', 'fontFamily', 'guestNameX', 'guestNameY', 'guestNameSize', 'guestNameColor', 'qrCodeX', 'qrCodeY', 'qrCodeSize', 'qrCodeColor', 'cardTypeX', 'cardTypeY', 'cardTypeSize', 'cardTypeColor'];
+        const parentKeys = ['imageUrl', 'textColor', 'fontFamily', 'guestNameX', 'guestNameY', 'guestNameSize', 'guestNameColor', 'qrCodeX', 'qrCodeY', 'qrCodeSize', 'qrCodeColor', 'cardTypeX', 'cardTypeY', 'cardTypeSize', 'cardTypeColor', 'orientation'];
         for (const k of parentKeys) {
           delete updatedMap[k];
         }

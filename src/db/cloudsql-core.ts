@@ -717,25 +717,26 @@ export async function fetchFullStateFromDB(): Promise<any> {
       status: r.status || "Pending",
     }));
 
-    // ReconstructtemplateSettings map
+    // Reconstruct templateSettings map
     const templateSettingsMap: any = {};
     for (const t of sqlTemplates) {
       templateSettingsMap[t.id] = {
         imageUrl: t.imageUrl,
         textColor: t.textColor || "#333333",
         fontFamily: t.fontFamily || "Inter",
-        guestNameX: t.guestNameX || 50,
-        guestNameY: t.guestNameY || 50,
-        guestNameSize: t.guestNameSize || 24,
+        guestNameX: t.guestNameX ?? 50,
+        guestNameY: t.guestNameY ?? 50,
+        guestNameSize: t.guestNameSize ?? 24,
         guestNameColor: t.guestNameColor || undefined,
-        qrCodeX: t.qrCodeX || 50,
-        qrCodeY: t.qrCodeY || 70,
-        qrCodeSize: t.qrCodeSize || 120,
+        qrCodeX: t.qrCodeX ?? 50,
+        qrCodeY: t.qrCodeY ?? 70,
+        qrCodeSize: t.qrCodeSize ?? 120,
         qrCodeColor: t.qrCodeColor || undefined,
-        cardTypeX: t.cardTypeX || 50,
-        cardTypeY: t.cardTypeY || 25,
-        cardTypeSize: t.cardTypeSize || 16,
+        cardTypeX: t.cardTypeX ?? 50,
+        cardTypeY: t.cardTypeY ?? 25,
+        cardTypeSize: t.cardTypeSize ?? 16,
         cardTypeColor: t.cardTypeColor || undefined,
+        orientation: (t.orientation === "landscape" || t.orientation === "square" || t.orientation === "portrait") ? t.orientation : "portrait",
       };
     }
 
