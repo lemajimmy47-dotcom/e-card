@@ -237,6 +237,22 @@ export async function ensureTablesExist(): Promise<void> {
         "data" jsonb NOT NULL,
         "updated_at" timestamp DEFAULT now()
       );
+
+      CREATE TABLE IF NOT EXISTS "scanner_links" (
+        "id" text PRIMARY KEY,
+        "event_id" text REFERENCES "events"("id") ON DELETE CASCADE,
+        "label" text NOT NULL,
+        "token_hash" text NOT NULL,
+        "pin_hash" text,
+        "allow_rsvp" boolean DEFAULT true,
+        "allow_rsvp_edit" boolean DEFAULT false,
+        "mask_phones" boolean DEFAULT true,
+        "revoked" boolean DEFAULT false,
+        "expires_at" text,
+        "created_at" text,
+        "last_used_at" text,
+        "scan_count" integer DEFAULT 0
+      );
     `);
 
     // Ensure extra columns exist if upgrading from older schemas
@@ -581,6 +597,7 @@ export async function fetchFullStateFromDB(): Promise<any> {
     let sqlAuditLogs: any[] = [];
     let sqlUserAcc: any[] = [];
     let sqlUwalemi: any[] = [];
+    let sqlScannerLinks: any[] = [];
 
     const loadTables = async () => {
       sqlEvents = await db.select().from(schema.events);
@@ -594,6 +611,7 @@ export async function fetchFullStateFromDB(): Promise<any> {
       sqlAuditLogs = await db.select().from(schema.auditLogs);
       sqlUserAcc = await db.select().from(schema.userAccount);
       sqlUwalemi = await db.select().from(schema.uwalemiStateTable);
+      sqlScannerLinks = await db.select().from(schema.scannerLinks);
     };
 
     try {
@@ -841,6 +859,22 @@ export async function fetchFullStateFromDB(): Promise<any> {
       }
     }
 
+    const scannerLinks = sqlScannerLinks.map(l => ({
+      id: l.id,
+      eventId: l.eventId || "",
+      label: l.label || "Gate Scanner",
+      tokenHash: l.tokenHash,
+      pinHash: l.pinHash || undefined,
+      allowRsvp: l.allowRsvp !== false,
+      allowRsvpEdit: l.allowRsvpEdit === true,
+      maskPhones: l.maskPhones !== false,
+      revoked: l.revoked === true,
+      expiresAt: l.expiresAt || undefined,
+      createdAt: l.createdAt || "",
+      lastUsedAt: l.lastUsedAt || undefined,
+      scanCount: l.scanCount || 0,
+    }));
+
     return {
       eventsList,
       eventDetails: eventDetailsObj,
@@ -855,6 +889,7 @@ export async function fetchFullStateFromDB(): Promise<any> {
       auditLogs,
       userAccount,
       uwalemiState,
+      scannerLinks,
     };
   });
   } catch (dbErr: any) {
@@ -1378,6 +1413,57 @@ export async function syncStateToRelationalDB(data: any): Promise<void> {
           updatedAt: sql`now()`,
         }
       });
+    }
+
+    // 3.13. Save Scoped Scanner Access Links to PostgreSQL
+    if (data.scannerLinks && Array.isArray(data.scannerLinks)) {
+      const activeIds = data.scannerLinks.map((l: any) => String(l.id)).filter(Boolean);
+      try {
+        if (activeIds.length > 0) {
+          await db.delete(schema.scannerLinks).where(notInArray(schema.scannerLinks.id, activeIds));
+        } else {
+          await db.delete(schema.scannerLinks);
+        }
+      } catch (delErr) {
+        console.error("[CloudSQL Sync] Failed to reconcile deleted scanner links:", delErr);
+      }
+
+      const values = data.scannerLinks
+        .filter((l: any) => l && l.id && l.tokenHash)
+        .map((l: any) => ({
+          id: String(l.id),
+          eventId: l.eventId ? String(l.eventId) : null,
+          label: String(l.label || "Gate Scanner"),
+          tokenHash: String(l.tokenHash),
+          pinHash: l.pinHash ? String(l.pinHash) : null,
+          allowRsvp: l.allowRsvp !== false,
+          allowRsvpEdit: l.allowRsvpEdit === true,
+          maskPhones: l.maskPhones !== false,
+          revoked: l.revoked === true,
+          expiresAt: l.expiresAt ? String(l.expiresAt) : null,
+          createdAt: l.createdAt ? String(l.createdAt) : new Date().toISOString(),
+          lastUsedAt: l.lastUsedAt ? String(l.lastUsedAt) : null,
+          scanCount: typeof l.scanCount === "number" ? l.scanCount : 0,
+        }));
+
+      if (values.length > 0) {
+        await db.insert(schema.scannerLinks).values(values).onConflictDoUpdate({
+          target: schema.scannerLinks.id,
+          set: {
+            eventId: sql`EXCLUDED.event_id`,
+            label: sql`EXCLUDED.label`,
+            tokenHash: sql`EXCLUDED.token_hash`,
+            pinHash: sql`EXCLUDED.pin_hash`,
+            allowRsvp: sql`EXCLUDED.allow_rsvp`,
+            allowRsvpEdit: sql`EXCLUDED.allow_rsvp_edit`,
+            maskPhones: sql`EXCLUDED.mask_phones`,
+            revoked: sql`EXCLUDED.revoked`,
+            expiresAt: sql`EXCLUDED.expires_at`,
+            lastUsedAt: sql`EXCLUDED.last_used_at`,
+            scanCount: sql`EXCLUDED.scan_count`,
+          },
+        });
+      }
     }
 
     console.log("[CloudSQL Core] State was successfully synchronized and written to PostgreSQL.");

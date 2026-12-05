@@ -164,3 +164,19 @@ export const uwalemiStateTable = pgTable("uwalemi_state", {
   data: jsonb("data").notNull(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+
+export const scannerLinks = pgTable("scanner_links", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id").references(() => events.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  pinHash: text("pin_hash"),
+  allowRsvp: boolean("allow_rsvp").default(true),
+  allowRsvpEdit: boolean("allow_rsvp_edit").default(false),
+  maskPhones: boolean("mask_phones").default(true),
+  revoked: boolean("revoked").default(false),
+  expiresAt: text("expires_at"),
+  createdAt: text("created_at"),
+  lastUsedAt: text("last_used_at"),
+  scanCount: integer("scan_count").default(0),
+});

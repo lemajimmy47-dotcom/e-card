@@ -57,6 +57,7 @@ import UploadGuests from './components/UploadGuests';
 import SendMessages from './components/SendMessages';
 import RSVPResponses from './components/RSVPResponses';
 import QRScanner from './components/QRScanner';
+import ScannerPortalPage from './components/ScannerPortalPage';
 import SMSGatewayConfig from './components/SMSGatewayConfig';
 import GitHubSyncConfig from './components/GitHubSyncConfig';
 import BackupManager from './components/BackupManager';
@@ -278,8 +279,10 @@ export default function App() {
           return parsed;
         }
       } else {
-        // Auto-login in development/preview environments to avoid blocking the user on first load
-        const isDevelopment = typeof window !== 'undefined' && (
+        // Auto-login in development/preview environments ONLY when not accessing a scoped portal link
+        const searchStr = typeof window !== 'undefined' ? (window.location.search || '') : '';
+        const isScopedExternal = searchStr.includes('st=') || searchStr.includes('scanner_token=') || searchStr.includes('invite=');
+        const isDevelopment = !isScopedExternal && typeof window !== 'undefined' && (
           window.location.hostname === 'localhost' || 
           window.location.hostname === '127.0.0.1' ||
           window.location.hostname.includes('ais-dev-') ||
@@ -385,6 +388,15 @@ export default function App() {
   const [portalEventId, setPortalEventId] = useState<string | null>(null);
   const [isScanOnlyPortal, setIsScanOnlyPortal] = useState(false);
   const [scanPortalEventId, setScanPortalEventId] = useState<string | null>(null);
+  const [scannerPortalToken, setScannerPortalToken] = useState<string | null>(() => {
+    try {
+      if (typeof window === 'undefined') return null;
+      const p = new URLSearchParams(window.location.search || '');
+      return p.get('st') || p.get('scanner_token');
+    } catch {
+      return null;
+    }
+  });
   const [uwalemiMemberParam, setUwalemiMemberParam] = useState<string | null>(null);
   const [uwalemiVoteToken, setUwalemiVoteToken] = useState<string | null>(null);
 
@@ -462,28 +474,27 @@ export default function App() {
       const stdParam = params.get('std') === 'true';
       const pledgeParam = params.get('pledge') === 'true';
       const portalParam = params.get('portal');
+      const scanTokenParam = params.get('st') || params.get('scanner_token');
       const scanParam = params.get('scan_mode') === 'true' || params.get('scan') === 'true';
-      const usernameParam = params.get('username') || params.get('user');
-      const passwordParam = params.get('password') || params.get('pass');
       const langParam = params.get('lang')?.toLowerCase();
 
       if (langParam === 'sw' || langParam === 'en') {
         setLanguage(langParam as any);
       }
 
-      const savedScannerMode = localStorage.getItem('eventcard_scanner_mode') === 'true';
-      if (usernameParam === 'scanner' && passwordParam) {
-        setIsScanOnlyPortal(true);
-        setScanPortalEventId(passwordParam);
-        safeLocalStorage.setItem('eventcard_scanner_mode', 'true');
-        safeLocalStorage.setItem('eventcard_scanner_event_id', passwordParam);
+      // Clear any stale legacy scanner localStorage keys
+      try {
+        localStorage.removeItem('eventcard_scanner_mode');
+        localStorage.removeItem('eventcard_scanner_event_id');
+      } catch {}
+
+      if (scanTokenParam) {
+        setScannerPortalToken(scanTokenParam);
         setShowLanding(false);
       } else if (scanParam) {
+        // Legacy ?scan_mode=true without cryptographic token is blocked for strong security
         setIsScanOnlyPortal(true);
-        setScanPortalEventId(eventIdParam);
-      } else if (savedScannerMode) {
-        setIsScanOnlyPortal(true);
-        setScanPortalEventId(localStorage.getItem('eventcard_scanner_event_id'));
+        setShowLanding(false);
       } else if (params.get('progress') === 'true' && eventIdParam) {
         setIsPublicReportPortal(true);
         setPortalEventId(eventIdParam);
@@ -1184,82 +1195,22 @@ export default function App() {
     );
   }
 
+  if (scannerPortalToken) {
+    return <ScannerPortalPage token={scannerPortalToken} />;
+  }
+
   if (isScanOnlyPortal) {
-    if (isLoading && eventsList.length === 0) {
-      return (
-        <div className="min-h-screen bg-neutral-950 text-white flex flex-col items-center justify-center font-sans p-6 text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary mb-6"></div>
-          <p className="text-sm text-slate-350 font-bold uppercase tracking-widest animate-pulse">
-            {language === 'en' ? 'Loading Gate Scanner Terminal...' : 'Inasimamisha Kituo cha Skan...'}
-          </p>
-        </div>
-      );
-    }
-
-    const currentEvent = scanEventDetails;
-    if (!currentEvent) {
-      return (
-        <div className="min-h-screen bg-[#050b18] text-white flex flex-col items-center justify-center p-6 text-center font-sans">
-          <AlertTriangle className="w-16 h-16 text-rose-500 mb-4" />
-          <h2 className="text-xl font-black uppercase mb-2">
-            {language === 'en' ? 'Event Not Found' : 'Tukio halijapatikana'}
-          </h2>
-          <p className="text-xs text-slate-400 max-w-sm mb-6">
-            {language === 'en' 
-              ? 'No registered events found to scan. Please contact administration.' 
-              : 'Hakuna sherehe iliyopatikana kwenye mfumo kwa ajili ya kuskani.'}
-          </p>
-        </div>
-      );
-    }
-
     return (
-      <div className="min-h-screen bg-[#020617] text-white font-sans">
-        <header className="px-6 py-4 border-b border-white/5 bg-[#0b1328]/80 backdrop-blur-md sticky top-0 z-50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center border border-blue-500/20">
-              <QrCode className="w-5 h-5 text-blue-500 animate-pulse" />
-            </div>
-            <div>
-              <h1 className="text-sm font-black uppercase tracking-wider text-white">
-                {language === 'en' ? 'Gate Check-in Terminal' : 'Kituo cha Uhakiki Mlangoni'}
-              </h1>
-              <p className="text-[11px] uppercase font-bold tracking-widest text-slate-400">{currentEvent.name}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
-              <span className="flex h-2.5 w-2.5 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-450 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-              </span>
-              <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
-                {language === 'en' ? 'TERMINAL ACTIVE' : 'KITUO KIPO KAZINI'}
-              </span>
-            </div>
-
-            <button
-              onClick={() => {
-                localStorage.removeItem('eventcard_scanner_mode');
-                localStorage.removeItem('eventcard_scanner_event_id');
-                window.location.reload();
-              }}
-              className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-350 border border-rose-500/20 text-[10px] font-bold uppercase transition flex items-center gap-1.5 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{language === 'en' ? 'Exit' : 'Ondoka'}</span>
-            </button>
-          </div>
-        </header>
-
-        <div className="max-w-7xl mx-auto px-4 py-8">
-          <QRScanner 
-            guests={activeGuests} 
-            onUpdateGuests={updateGuests} 
-            event={currentEvent} 
-            isStandaloneOnly={true}
-          />
-        </div>
+      <div className="min-h-screen bg-[#020617] text-white flex flex-col items-center justify-center p-6 text-center font-sans">
+        <AlertTriangle className="w-16 h-16 text-amber-400 mb-4" />
+        <h2 className="text-xl font-black uppercase mb-2">
+          {language === 'en' ? 'Protected Link Required' : 'Inahitaji Link Salama Mpya'}
+        </h2>
+        <p className="text-xs text-slate-300 max-w-md leading-relaxed">
+          {language === 'en'
+            ? 'For strict privacy and security, legacy scanner links are disabled. Please ask the Event Organizer to generate a Protected Gate Link from the QR Scanner page.'
+            : 'Kwa sababu ya ulinzi mkali na usiri wa mfumo, link za zamani zimefungwa. Tafadhali muombe Msimamizi wa Sherehe akutengenezee Link Salama mpya kwenye ukurasa wa QR Scanner.'}
+        </p>
       </div>
     );
   }

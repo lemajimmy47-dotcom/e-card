@@ -76,13 +76,28 @@ export function EventCardProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  // Never fetch full admin /api/state inside the isolated Gate Scanner & RSVP Portal
+  const isScopedScannerPortalUrl = (() => {
+    try {
+      if (typeof window === 'undefined') return false;
+      const params = new URLSearchParams(window.location.search || '');
+      return Boolean(params.get('st') || params.get('scanner_token'));
+    } catch {
+      return false;
+    }
+  })();
+
   // Central useSWR logic for background revalidation & smart caching
-  const { data, error: swrError, isLoading: swrLoading, mutate: swrMutate } = useSWR('/api/state', fetcher, {
-    revalidateOnFocus: true,
-    refreshInterval: 6000, // 6 seconds real-time background synchronization
-    dedupingInterval: 2000,
-    errorRetryCount: 3,
-  });
+  const { data, error: swrError, isLoading: swrLoading, mutate: swrMutate } = useSWR(
+    isScopedScannerPortalUrl ? null : '/api/state',
+    fetcher,
+    {
+      revalidateOnFocus: true,
+      refreshInterval: 6000, // 6 seconds real-time background synchronization
+      dedupingInterval: 2000,
+      errorRetryCount: 3,
+    }
+  );
 
   // Client Hydration / Synchronization when SWR cache changes
   useEffect(() => {
