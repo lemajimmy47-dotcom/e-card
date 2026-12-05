@@ -13,10 +13,19 @@ export default defineConfig(() => {
         transform(code, id) {
           if (id.includes('vite/dist/client/client.mjs')) {
             return {
-              code: code.replace(
-                'transport.connect(createHMRHandler(handleMessage));',
-                '/* HMR disabled cleanly */'
-              ),
+              code: code
+                .replace(
+                  'transport.connect(createHMRHandler(handleMessage));',
+                  '/* HMR disabled cleanly */'
+                )
+                .replace(
+                  'throw new Error("send was called before connect");',
+                  'return;'
+                )
+                .replace(
+                  'throw new Error("invoke was called before connect");',
+                  'return;'
+                ),
               map: null,
             };
           }
