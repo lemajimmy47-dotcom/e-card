@@ -5338,6 +5338,68 @@ Lema, Nguvu Moja!`;
     }
   });
 
+  // Gatekeeper: Scoped Web App Manifest so installing from /?st=<token> launches directly into this portal
+  app.get("/api/scanner-portal/manifest.webmanifest", async (req, res) => {
+    try {
+      const rawToken = String(req.query.st || req.query.scanner_token || "").trim();
+      const safeToken = /^[A-Za-z0-9_-]{8,128}$/.test(rawToken) ? rawToken : "";
+      let eventLabel = "EVENTCARD Gate & RSVP";
+
+      if (safeToken) {
+        const incomingHash = hashScannerToken(safeToken);
+        const db = await readDBLatest();
+        const links: any[] = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
+        const link = links.find((l) => l && l.tokenHash && timingSafeHexEqual(l.tokenHash, incomingHash));
+        if (link && !link.revoked) {
+          const events = Array.isArray(db.eventsList) ? db.eventsList : [];
+          const ev = events.find((e: any) => String(e.id) === String(link.eventId)) ||
+            (db.eventDetails && String(db.eventDetails.id) === String(link.eventId) ? db.eventDetails : null);
+          if (ev?.name) {
+            eventLabel = `GateScan - ${String(ev.name).slice(0, 36)}`;
+          }
+        }
+      }
+
+      const startUrl = safeToken ? `/?st=${encodeURIComponent(safeToken)}` : "/";
+      res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        id: safeToken ? `/?scanner_portal=${hashScannerToken(safeToken).slice(0, 12)}` : "/scanner-portal",
+        name: eventLabel,
+        short_name: "GateScan",
+        description: "Kituo cha uhakiki wa kadi za wageni mlangoni (QR Scanner) na majibu ya RSVP.",
+        start_url: startUrl,
+        scope: "/",
+        display: "standalone",
+        orientation: "portrait",
+        theme_color: "#0b1328",
+        background_color: "#020617",
+        icons: [
+          {
+            src: "/pwa-192x192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "/pwa-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "/pwa-maskable-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
+        ],
+      });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   // Gatekeeper: Authenticate scoped portal token + optional Gate PIN
   app.post("/api/scanner-portal/auth", async (req, res) => {
     try {

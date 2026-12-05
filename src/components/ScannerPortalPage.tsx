@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { QrCode, Lock, ShieldCheck, AlertTriangle, LogOut, Eye, EyeOff, KeyRound } from 'lucide-react';
+import { QrCode, Lock, ShieldCheck, AlertTriangle, LogOut, Eye, EyeOff, KeyRound, Users, CheckCircle2, History } from 'lucide-react';
 import QRScanner, { ScannerPortalPermissions } from './QRScanner';
+import { PWAInstallButton, OfflineIndicator } from './PWAInstallButton';
 import { EventDetails, Guest } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -26,6 +27,7 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
   const [pinSubmitting, setPinSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lockedByUser, setLockedByUser] = useState(false);
+  const [portalTab, setPortalTab] = useState<'scanner' | 'list' | 'logs' | 'rsvp'>('scanner');
 
   const authenticate = useCallback(async (pinValue?: string) => {
     setLockedByUser(false);
@@ -279,11 +281,14 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
             </button>
           </form>
 
-          <p className="text-[10px] text-slate-500 text-center leading-relaxed">
-            {isEn
-              ? 'Protected access: only event check-in data is visible after PIN verification.'
-              : 'Usiri umelindwa: taarifa za mfumo mkuu, fedha, na akaunti ya mmiliki zimefichwa.'}
-          </p>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <PWAInstallButton compact={true} />
+              <p className="text-[10px] text-slate-500 text-right leading-relaxed flex-1">
+                {isEn
+                  ? 'Protected gate access.'
+                  : 'Usiri umelindwa mlangoni.'}
+              </p>
+            </div>
         </div>
       </div>
     );
@@ -304,30 +309,30 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[#020617] text-white font-sans">
-      <header className="px-6 py-4 border-b border-white/5 bg-[#0b1328]/85 backdrop-blur-md sticky top-0 z-50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/15 flex items-center justify-center border border-blue-500/30">
-            <QrCode className="w-5 h-5 text-blue-400" />
+    <div className="min-h-screen bg-[#020617] text-white font-sans pb-24 md:pb-8">
+      <header className="px-4 sm:px-6 py-3 sm:py-4 border-b border-white/5 bg-[#0b1328]/90 backdrop-blur-md sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-500/15 flex items-center justify-center border border-blue-500/30 shrink-0">
+            <QrCode className="w-4 h-4 sm:w-5 sm:h-5 text-blue-400" />
           </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-sm font-black uppercase tracking-wider text-white">
-                {isEn ? 'Gate Check-in Terminal' : 'Kituo cha Uhakiki Mlangoni'}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <h1 className="text-xs sm:text-sm font-black uppercase tracking-wider text-white truncate">
+                {isEn ? 'Gate Terminal' : 'Kituo cha Mlangoni'}
               </h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[9.5px] font-bold">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[9.5px] font-bold">
                 <ShieldCheck className="w-3 h-3" />
                 <span>{permissions.label}</span>
               </span>
             </div>
-            <p className="text-[11px] uppercase font-bold tracking-widest text-slate-400 mt-0.5">
+            <p className="text-[10px] sm:text-[11px] uppercase font-bold tracking-wider text-slate-400 truncate mt-0.5">
               {portalEvent.name}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-slate-300 flex items-center gap-1.5">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden lg:inline-flex px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-slate-300 items-center gap-1.5">
             <Lock className="w-3 h-3 text-emerald-400" />
             <span>
               {permissions.allowRsvp
@@ -338,28 +343,87 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
             </span>
           </span>
 
+          <PWAInstallButton compact={true} />
+
           <button
             type="button"
             onClick={handleLockPortal}
-            className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/20 text-[10px] font-bold uppercase transition flex items-center gap-1.5 cursor-pointer"
+            className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/20 text-[10px] font-bold uppercase transition flex items-center gap-1 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>{isEn ? 'Lock / Exit' : 'Funga Kituo'}</span>
+            <span className="hidden sm:inline">{isEn ? 'Lock / Exit' : 'Funga Kituo'}</span>
+            <span className="sm:hidden">{isEn ? 'Lock' : 'Funga'}</span>
           </button>
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-4 py-8">
+      <div className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-8">
         <QRScanner
           guests={guests}
           onUpdateGuests={(updated) => setGuests(updated)}
           event={portalEvent}
           isStandaloneOnly={true}
           scannerPermissions={permissions}
+          controlledTab={portalTab}
+          onTabChange={setPortalTab}
           onScannerCheckIn={handleScannerCheckIn}
           onScannerRsvpUpdate={handleScannerRsvpUpdate}
         />
       </div>
+
+      {/* Mobile App Bottom Navigation Bar */}
+      <nav
+        aria-label="Gate Portal Navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070e1e]/95 backdrop-blur-xl border-t border-white/10 px-2 py-1.5 flex items-center justify-around shadow-[0_-8px_30px_rgba(0,0,0,0.65)]"
+      >
+        <button
+          type="button"
+          onClick={() => setPortalTab('scanner')}
+          className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold transition cursor-pointer ${
+            portalTab === 'scanner' ? 'text-blue-400 bg-blue-500/15' : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <QrCode className="w-4 h-4" />
+          <span>{isEn ? 'Scan QR' : 'Skani QR'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPortalTab('list')}
+          className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold transition cursor-pointer ${
+            portalTab === 'list' ? 'text-blue-400 bg-blue-500/15' : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>{isEn ? 'Guests' : 'Wageni'}</span>
+        </button>
+
+        {permissions.allowRsvp && (
+          <button
+            type="button"
+            onClick={() => setPortalTab('rsvp')}
+            className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold transition cursor-pointer ${
+              portalTab === 'rsvp' ? 'text-emerald-400 bg-emerald-500/15' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>RSVP</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setPortalTab('logs')}
+          className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold transition cursor-pointer ${
+            portalTab === 'logs' ? 'text-blue-400 bg-blue-500/15' : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <History className="w-4 h-4" />
+          <span>{isEn ? 'Logs' : 'Ripoti'}</span>
+        </button>
+      </nav>
+
+      <OfflineIndicator />
     </div>
   );
 }

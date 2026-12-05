@@ -36,6 +36,8 @@ interface QRScannerProps {
   onUpdateGuests: (guests: Guest[], actionDesc?: string, skipServerSave?: boolean) => void;
   isStandaloneOnly?: boolean;
   scannerPermissions?: ScannerPortalPermissions;
+  controlledTab?: 'scanner' | 'list' | 'logs' | 'rsvp';
+  onTabChange?: (tab: 'scanner' | 'list' | 'logs' | 'rsvp') => void;
   onScannerCheckIn?: (guestId: string, payload: { checkedInTime?: string; photoUrl?: string }) => Promise<void>;
   onScannerRsvpUpdate?: (
     guestId: string,
@@ -51,6 +53,8 @@ export default function QRScanner({
   onUpdateGuests,
   isStandaloneOnly = false,
   scannerPermissions,
+  controlledTab,
+  onTabChange,
   onScannerCheckIn,
   onScannerRsvpUpdate,
 }: QRScannerProps) {
@@ -189,7 +193,12 @@ export default function QRScanner({
     isOfflineSaved?: boolean;
   } | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'scanner' | 'list' | 'logs' | 'rsvp'>('scanner');
+  const [internalTab, setInternalTab] = useState<'scanner' | 'list' | 'logs' | 'rsvp'>('scanner');
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (nextTab: 'scanner' | 'list' | 'logs' | 'rsvp') => {
+    setInternalTab(nextTab);
+    onTabChange?.(nextTab);
+  };
   const [listSearch, setListSearch] = useState('');
   const [listFilter, setListFilter] = useState<'all' | 'checked-in' | 'pending' | 'confirmed'>('confirmed');
   const [recentScans, setRecentScans] = useState<{ id: string; name: string; time: string; cardType: string }[]>([]);
@@ -1611,7 +1620,7 @@ export default function QRScanner({
       </div>
 
       {/* Tabs & Export Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className={`${isStandaloneOnly ? 'hidden md:flex' : 'flex'} flex-col sm:flex-row sm:items-center sm:justify-between gap-4`}>
         <div className={`flex bg-[#050b18]/60 p-1 rounded-xl border border-white/10 w-full ${isStandaloneOnly && scannerPermissions?.allowRsvp ? 'sm:max-w-xl' : 'sm:max-w-md'} text-xs font-semibold`}>
           <button
             onClick={() => setActiveTab('scanner')}
@@ -2479,7 +2488,87 @@ export default function QRScanner({
           </div>
 
           <div className="border border-white/10 rounded-2xl overflow-hidden bg-white/5 text-xs font-sans text-white" id="check-in-registry-table">
-            <div className="overflow-x-auto">
+            {/* Mobile Card View (Zero Horizontal Scroll) */}
+            <div className="md:hidden divide-y divide-white/10">
+              {filteredGuestsList.length === 0 ? (
+                <div className="text-center py-10 px-4 text-slate-400 italic">
+                  {listSearch
+                    ? (isEn ? 'No guest found with that name.' : 'Hakuna mgeni aliyepatikana kwa jina hilo.')
+                    : (isEn ? 'The entry log is currently empty.' : 'Orodha iko wazi kwa sasa.')}
+                </div>
+              ) : (
+                filteredGuestsList.map((g) => (
+                  <div key={g.id} className="p-4 space-y-3 hover:bg-white/5 transition">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {g.photoUrl ? (
+                          <img
+                            src={g.photoUrl}
+                            alt="Guest"
+                            className="w-10 h-10 rounded-full object-cover border-2 border-emerald-500/40 shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoGuest(g)}
+                            className="w-10 h-10 flex items-center justify-center bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 rounded-full transition cursor-pointer shrink-0"
+                            title={isEn ? 'Take Photo' : 'Piga Picha'}
+                          >
+                            <Camera className="w-4 h-4" />
+                          </button>
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-bold text-white uppercase text-xs truncate">{g.name}</p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] text-slate-400 font-mono">
+                            <span className="text-blue-300 font-bold">{g.code}</span>
+                            <span>•</span>
+                            <span>{g.phone}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 bg-white/10 text-slate-300 border border-white/10 rounded-full font-bold text-[9px] font-mono uppercase shrink-0">
+                        {g.cardType}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadBadge(g)}
+                          className="px-2.5 py-1.5 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 rounded-xl text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Badge</span>
+                        </button>
+                        {g.checkedIn && (
+                          <span className="text-[10px] font-mono font-bold text-emerald-400">
+                            ✓ {g.checkedInTime || 'Checked In'}
+                          </span>
+                        )}
+                      </div>
+
+                      {g.checkedIn ? (
+                        <span className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 px-3 py-1.5 rounded-xl text-[10px] font-bold uppercase">
+                          Checked In
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => triggerScanResult(g)}
+                          className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-[11px] font-bold uppercase transition cursor-pointer active:scale-95 shadow-md shadow-blue-900/30"
+                        >
+                          {isEn ? 'Verify Entry' : 'Ruhusu Kuingia'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-white/5 text-slate-400 font-mono uppercase text-[9px] border-b border-white/10">

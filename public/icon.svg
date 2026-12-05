@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1328" />
+      <stop offset="100%" stop-color="#020617" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)" />
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#1e3a8a" stroke-width="6" opacity="0.65" />
+
+  <!-- QR Scanner Corner Brackets -->
+  <path d="M116 176 V128 C116 121.4 121.4 116 128 116 H176" fill="none" stroke="url(#accent)" stroke-width="22" stroke-linecap="round" />
+  <path d="M336 116 H384 C390.6 116 396 121.4 396 128 V176" fill="none" stroke="url(#accent)" stroke-width="22" stroke-linecap="round" />
+  <path d="M116 336 V384 C116 390.6 121.4 396 128 396 H176" fill="none" stroke="url(#accent)" stroke-width="22" stroke-linecap="round" />
+  <path d="M396 336 V384 C396 390.6 390.6 396 384 396 H336" fill="none" stroke="url(#accent)" stroke-width="22" stroke-linecap="round" />
+
+  <!-- Inner QR Grid + Checkmark Shield -->
+  <rect x="164" y="164" width="68" height="68" rx="14" fill="#60a5fa" />
+  <rect x="180" y="180" width="36" height="36" rx="6" fill="#0b1328" />
+  <rect x="280" y="164" width="68" height="68" rx="14" fill="#60a5fa" />
+  <rect x="296" y="180" width="36" height="36" rx="6" fill="#0b1328" />
+  <rect x="164" y="280" width="68" height="68" rx="14" fill="#60a5fa" />
+  <rect x="180" y="296" width="36" height="36" rx="6" fill="#0b1328" />
+
+  <!-- RSVP Checkmark Badge -->
+  <circle cx="316" cy="316" r="56" fill="#10b981" />
+  <path d="M290 317 L308 335 L344 297" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Scan Laser Beam -->
+  <rect x="132" y="248" width="248" height="10" rx="5" fill="#34d399" opacity="0.9" />
+</svg>

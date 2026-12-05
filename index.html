@@ -5,36 +5,98 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script>
       // Gracefully suppress Vite dev WebSocket / HMR disconnect errors in iframe environment
-      window.addEventListener('error', function(e) {
-        if (
-          e && (
-            (e.message && (e.message.includes('WebSocket') || e.message.includes('vite') || e.message.includes('ModuleRunner'))) ||
-            (e.filename && e.filename.includes('@vite/client')) ||
-            (e.error && e.error.stack && (e.error.stack.includes('@vite/client') || e.error.stack.includes('createWebSocketModuleRunnerTransport')))
-          )
-        ) {
-          e.stopImmediatePropagation();
-          e.preventDefault();
-          return true;
-        }
-      }, true);
-      window.addEventListener('unhandledrejection', function(e) {
-        const reason = e && e.reason;
-        const msg = String((reason && (reason.message || reason.stack)) || reason || '');
-        if (msg.includes('WebSocket') || msg.includes('@vite/client') || msg.includes('createWebSocketModuleRunnerTransport')) {
-          e.stopImmediatePropagation();
-          e.preventDefault();
-        }
-      }, true);
+      (function () {
+        var isViteWsNoise = function (val) {
+          var s = String(val || '');
+          return (
+            s.indexOf('createWebSocketModuleRunnerTransport') !== -1 ||
+            s.indexOf('WebSocket closed without opened') !== -1 ||
+            s.indexOf('failed to connect to websocket') !== -1 ||
+            (s.indexOf('@vite/client') !== -1 && (s.indexOf('WebSocket') !== -1 || s.indexOf('connect') !== -1))
+          );
+        };
+        var origError = console.error;
+        console.error = function () {
+          for (var i = 0; i < arguments.length; i++) {
+            var arg = arguments[i];
+            var text = arg && (arg.stack || arg.message) ? (arg.stack + ' ' + arg.message) : arg;
+            if (isViteWsNoise(text)) return;
+          }
+          return origError.apply(console, arguments);
+        };
+        window.addEventListener('error', function(e) {
+          if (
+            e && (
+              (e.message && (e.message.includes('WebSocket') || e.message.includes('vite') || e.message.includes('ModuleRunner'))) ||
+              (e.filename && e.filename.includes('@vite/client')) ||
+              (e.error && e.error.stack && (e.error.stack.includes('@vite/client') || e.error.stack.includes('createWebSocketModuleRunnerTransport')))
+            )
+          ) {
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            return true;
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function(e) {
+          var reason = e && e.reason;
+          var msg = String((reason && (reason.message || reason.stack)) || reason || '');
+          if (msg.includes('WebSocket') || msg.includes('@vite/client') || msg.includes('createWebSocketModuleRunnerTransport')) {
+            e.stopImmediatePropagation();
+            e.preventDefault();
+          }
+        }, true);
+      })();
     </script>
     <title>EVENTCARD | Kadi ya Mwaliko ya Kidijitali</title>
     <meta name="google-site-verification" content="NNJDwAH2rbC3HtZB5y8nDicEBHCSVE4yjrsEoYiwtnc" />
     <meta name="facebook-domain-verification" content="nteawo2ufc6plo7ez0e2wyfyud7aa8" />
-    
-    <!-- Favicon (Web Search Logo) -->
-    <link rel="icon" type="image/png" href="/logo.png" />
-    <link rel="apple-touch-icon" href="/logo.png" />
-    
+
+    <!-- PWA & iOS Safari App Compliance -->
+    <meta name="theme-color" content="#0b1328" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="GateScan" />
+
+    <!-- Icons -->
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!-- Dynamic Scoped Manifest for Gate Scanner & RSVP Portal Links -->
+    <script>
+      (function () {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var st = params.get('st') || params.get('scanner_token');
+          if (st) {
+            document.title = 'GateScan | EVENTCARD Scanner & RSVP';
+            var manifestUrl = '/api/scanner-portal/manifest.webmanifest?st=' + encodeURIComponent(st);
+            var applyManifest = function () {
+              var links = document.querySelectorAll('link[rel="manifest"]');
+              if (links.length === 0) {
+                var l = document.createElement('link');
+                l.rel = 'manifest';
+                l.href = manifestUrl;
+                document.head.appendChild(l);
+              } else {
+                for (var i = 0; i < links.length; i++) {
+                  if (links[i].getAttribute('href') !== manifestUrl) {
+                    links[i].setAttribute('href', manifestUrl);
+                  }
+                }
+              }
+            };
+            applyManifest();
+            if (typeof MutationObserver !== 'undefined') {
+              var obs = new MutationObserver(applyManifest);
+              obs.observe(document.head, { childList: true });
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
+
     <!-- OpenGraph (OG) Meta Tags for WhatsApp/Facebook Rich Link Previews -->
     <meta property="og:title" content="EVENTCARD | Kadi Yako ya Mwaliko" />
     <meta property="og:description" content="Imefunguliwa rasmi! Gusa hapa kufungua kadi yako maalum ya mwaliko, kuangalia maelezo ya ukumbi, namba ya QR, na kujibu mwaliko (RSVP)." />
@@ -43,7 +105,6 @@
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="600" />
     <meta property="og:image:height" content="315" />
-    <meta name="theme-color" content="#0f172a" />
   </head>
   <body>
     <div id="root"></div>

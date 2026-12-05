@@ -688,8 +688,8 @@ export default function RSVPResponses({
       {/* Main Multi-Filter and Directory Layout */}
       <div className="flex flex-col md:flex-row gap-6">
         
-        {/* Dedicated Search and Filter Sidebar */}
-        <div className="w-full md:w-64 bg-white/5 border border-white/10 rounded-2xl p-5 space-y-5 shrink-0 h-fit" id="rsvp-filter-sidebar">
+        {/* Dedicated Search and Filter Sidebar (Hidden on mobile in Scanner Portal to avoid duplicate search boxes) */}
+        <div className={`${isScannerPortal ? 'hidden md:block' : 'block'} w-full md:w-64 bg-white/5 border border-white/10 rounded-2xl p-5 space-y-5 shrink-0 h-fit`} id="rsvp-filter-sidebar">
           <div>
             <h3 className="font-bold text-white text-xs tracking-tight flex items-center gap-1.5 uppercase font-sans">
               <svg className="w-4 h-4 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -781,7 +781,7 @@ export default function RSVPResponses({
         </div>
 
         {/* Column 2: Main RSVP Records Table & Search Toolbar */}
-        <div className="flex-1 space-y-3 h-fit self-start">
+        <div className="flex-1 min-w-0 w-full space-y-3 h-fit self-start">
           {/* Quick Search Toolbar above Table */}
           <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="relative w-full sm:w-80">
@@ -833,9 +833,80 @@ export default function RSVPResponses({
             </div>
           </div>
 
-          {/* Main RSVP Records Table */}
+          {/* Main RSVP Records Table & Mobile Card List */}
           <div className="border border-white/10 rounded-2xl overflow-hidden bg-white/5 text-xs">
-          <div className="overflow-x-auto">
+          {/* Mobile RSVP Card View (Zero Horizontal Scroll) */}
+          <div className="md:hidden divide-y divide-white/10">
+            {sortedGuests.length === 0 ? (
+              <div className="text-center py-10 px-4 text-slate-400 font-sans">
+                {isEn ? 'No guests found for RSVP tracking.' : 'Hakuna wageni waliopatikana kwa ajili ya kufuatilia RSVP.'}
+              </div>
+            ) : (
+              sortedGuests.map((g) => (
+                <div key={g.id} className="p-4 space-y-2.5 hover:bg-white/5 transition">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-white text-xs truncate">{g.name}</p>
+                      <p className="text-[10.5px] font-mono text-slate-400 mt-0.5">{g.phone}</p>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${
+                      g.cardType === 'DOUBLE' ? 'bg-blue-500/10 text-blue-400 border-blue-500/20' :
+                      g.cardType === 'SINGLE' ? 'bg-purple-500/10 text-purple-400 border-purple-500/20' :
+                      (g.cardType === 'WAKWE' || g.cardType === 'UNCLASSIFIED') ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' :
+                      'bg-slate-500/10 text-slate-400 border-slate-500/20'
+                    }`}>
+                      {g.cardType === 'UNCLASSIFIED' ? 'WAKWE' : (g.cardType || 'WAKWE')}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    {isScannerPortal && !allowRsvpEdit ? (
+                      <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                        g.rsvpStatus === 'Atahudhuria' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
+                        g.rsvpStatus === 'Hatahudhuria' ? 'bg-red-500/10 text-rose-350 border-red-500/30' :
+                        g.rsvpStatus === 'Labda' ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' :
+                        'bg-white/5 text-slate-400 border-white/10'
+                      }`}>
+                        {g.rsvpStatus === 'Atahudhuria' ? '🟢 Atahudhuria' :
+                         g.rsvpStatus === 'Hatahudhuria' ? '🔴 Hatahudhuria' :
+                         g.rsvpStatus === 'Labda' ? '🟡 Labda' : '⚪ Bado Jibu'}
+                      </span>
+                    ) : (
+                      <select
+                        value={g.rsvpStatus || 'Bado'}
+                        onChange={(e) => handleQuickStatusChange(g.id, e.target.value as any)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[10px] font-bold border cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-400 ${
+                          g.rsvpStatus === 'Atahudhuria' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
+                          g.rsvpStatus === 'Hatahudhuria' ? 'bg-red-500/10 text-rose-350 border-red-500/30' :
+                          g.rsvpStatus === 'Labda' ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' :
+                          'bg-white/5 text-slate-400 border-white/10'
+                        }`}
+                      >
+                        <option value="Atahudhuria" className="bg-[#0c1427] text-emerald-400 font-bold">🟢 Atahudhuria</option>
+                        <option value="Hatahudhuria" className="bg-[#0c1427] text-rose-400 font-bold">🔴 Hatahudhuria</option>
+                        <option value="Labda" className="bg-[#0c1427] text-amber-400 font-bold">🟡 Labda</option>
+                        <option value="Bado" className="bg-[#0c1427] text-slate-400 font-bold">⚪ Bado Jibu</option>
+                      </select>
+                    )}
+
+                    <div className="flex items-center gap-2 text-[10px] font-mono text-slate-300">
+                      <span className="bg-white/5 border border-white/10 px-2 py-0.5 rounded-lg">
+                        {isEn ? 'Pax:' : 'Watu:'} <strong>{g.rsvpGuestsCount || (g.cardType === 'DOUBLE' || g.cardType === 'COUPLE' ? 2 : 1)}</strong> / {g.maxGuests || (g.cardType === 'DOUBLE' ? 2 : (g.cardType === 'WAKWE' ? 2 : 1))}
+                      </span>
+                    </div>
+                  </div>
+
+                  {g.rsvpComment && (
+                    <p className="text-[10.5px] italic text-slate-300 bg-[#050b18]/50 border border-white/5 rounded-xl px-3 py-2">
+                      "{g.rsvpComment}"
+                    </p>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-white/5 border-b border-white/10 text-slate-400 font-mono font-bold uppercase text-[9px] tracking-wider">
