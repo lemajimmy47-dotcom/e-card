@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { QrCode, CheckCircle, XCircle, AlertTriangle, ShieldCheck, Search, Users, Sparkles, MapPin, History, Clock, Download, Camera, X, Globe, ExternalLink, RefreshCw, Lock, KeyRound, Eye, EyeOff, Trash2, Copy, Shield } from 'lucide-react';
 import { EventDetails, Guest } from '../types';
@@ -3075,186 +3076,192 @@ export default function QRScanner({
         </div>
       )}
 
-      {/* 4. Modal: Snap Guest Photo */}
-      <AnimatePresence>
-        {photoGuest && (
-          <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 z-50">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="backdrop-blur-xl bg-[#090f1d] rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-white/15 shadow-2xl text-xs font-sans relative text-white text-center space-y-5"
-            >
-              <button 
-                onClick={() => setPhotoGuest(null)}
-                className="absolute top-4 right-4 text-slate-400 hover:text-white transition cursor-pointer"
-                type="button"
+      {/* 4. Modal: Snap Guest Photo (Portaled to document.body to stay centered in viewport) */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {photoGuest && (
+            <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 z-[9999]">
+              <motion.div 
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="backdrop-blur-xl bg-[#090f1d] rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-white/15 shadow-2xl text-xs font-sans relative text-white text-center space-y-5 max-h-[90vh] overflow-y-auto"
               >
-                <X className="w-5 h-5" />
-              </button>
+                <button 
+                  onClick={() => setPhotoGuest(null)}
+                  className="absolute top-4 right-4 text-slate-400 hover:text-white transition cursor-pointer"
+                  type="button"
+                >
+                  <X className="w-5 h-5" />
+                </button>
 
-              <div>
-                <span className="p-2.5 bg-blue-500/10 text-blue-400 rounded-2xl inline-block mb-3">
-                  <Camera className="w-6 h-6 animate-pulse" />
-                </span>
-                <h3 className="text-base font-bold text-white tracking-tight">{isEn ? '📸 Guest Photo' : '📸 Picha ya Mwalikwa'}</h3>
-                <p className="text-slate-400 text-[10.5px] mt-1 leading-normal">{isEn ? `Capture photo of guest ` : `Nasa picha ya mgeni `}<strong>{photoGuest.name}</strong>{isEn ? ` for registration and security verification at the gate.` : ` kwa ajili ya usajili na uhakiki wa usalama mlangoni.`}</p>
-              </div>
-
-              {/* Viewfinder stream */}
-              <div className="relative">
-                {snapImage ? (
-                  <div className="relative w-44 h-44 mx-auto rounded-full overflow-hidden border-4 border-emerald-500 shadow-2xl animate-[fade-in_0.3s_ease]">
-                    <img 
-                      src={snapImage} 
-                      alt="Snapped Profile" 
-                      className="w-full h-full object-cover" 
-                      referrerPolicy="no-referrer"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 bg-black/60 py-1 text-center font-mono text-[9px] text-emerald-400 font-extrabold uppercase">✓ KIMEKAMILIKA</div>
-                  </div>
-                ) : (
-                  <div className="relative w-44 h-44 mx-auto rounded-full overflow-hidden border-4 border-white/10 bg-black shadow-inner flex items-center justify-center">
-                    {snapCameraError ? (
-                      <div className="p-3 text-center space-y-2 text-rose-300">
-                        <p className="text-[10px] leading-relaxed">{snapCameraError}</p>
-                      </div>
-                    ) : snapStream ? (
-                      <video 
-                        ref={snapVideoRef} 
-                        className="w-full h-full object-cover scale-x-[-1]" 
-                        playsInline 
-                        autoPlay 
-                        muted 
-                      />
-                    ) : (
-                      <div className="text-slate-400 space-y-1">
-                        <div className="w-6 h-6 rounded-full border-2 border-white/20 border-t-white/80 animate-spin mx-auto animate-[spin_1s_linear_infinite]"></div>
-                        <p className="text-[9px] font-mono tracking-widest uppercase">Inaanzisha...</p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Action buttons */}
-              <div className="flex flex-col space-y-2.5 pt-2">
-                {snapImage ? (
-                  <div className="flex gap-2">
-                    <button 
-                      type="button"
-                      onClick={() => setSnapImage(null)}
-                      className="flex-1 py-2.5 bg-white/10 hover:bg-white/15 text-white font-bold rounded-xl transition cursor-pointer text-center text-[11px]"
-                    >
-                      🔄 Upya
-                    </button>
-                    <button 
-                      type="button"
-                      onClick={handleSaveSnappedPhoto}
-                      className="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 to-blue-600 hover:shadow-[0_0_15px_rgba(16,185,129,0.3)] text-white font-bold rounded-xl transition shadow-md cursor-pointer text-center text-[11px]"
-                    >
-                      {isEn ? 'Save ✓' : 'Hifadhi ✓'}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex gap-2">
-                    <button 
-                      type="button"
-                      onClick={() => setPhotoGuest(null)}
-                      className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 text-slate-300 font-bold rounded-xl transition cursor-pointer text-center text-[11px]"
-                    >
-                      {isEn ? 'Cancel' : 'Ghairi'}
-                    </button>
-                    <button 
-                      type="button"
-                      disabled={!snapStream}
-                      onClick={handleCapturePhoto}
-                      className="flex-1 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 disabled:opacity-55 disabled:cursor-not-allowed hover:shadow-[0_0_15px_rgba(59,130,246,0.30)] text-white font-bold rounded-xl transition shadow-md cursor-pointer text-center text-[11px]"
-                    >
-                      {isEn ? '📸 Take Photo' : '📸 Piga Picha'}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* 5. Modal: DOUBLE / Multi-Guest Card Split Admission Selector */}
-      <AnimatePresence>
-        {pendingDoubleGuest && (
-          <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 z-50">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 10 }}
-              className="bg-[#091124] border border-blue-500/40 rounded-3xl p-6 sm:p-7 max-w-sm w-full shadow-2xl text-white space-y-5 text-center"
-            >
-              <div className="space-y-2">
-                <div className="w-12 h-12 mx-auto rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center">
-                  <Users className="w-6 h-6 text-blue-400" />
+                <div>
+                  <span className="p-2.5 bg-blue-500/10 text-blue-400 rounded-2xl inline-block mb-3">
+                    <Camera className="w-6 h-6 animate-pulse" />
+                  </span>
+                  <h3 className="text-base font-bold text-white tracking-tight">{isEn ? '📸 Guest Photo' : '📸 Picha ya Mwalikwa'}</h3>
+                  <p className="text-slate-400 text-[10.5px] mt-1 leading-normal">{isEn ? `Capture photo of guest ` : `Nasa picha ya mgeni `}<strong>{photoGuest.name}</strong>{isEn ? ` for registration and security verification at the gate.` : ` kwa ajili ya usajili na uhakiki wa usalama mlangoni.`}</p>
                 </div>
-                <span className="inline-block px-3 py-0.5 rounded-full bg-purple-500/20 border border-purple-500/30 text-purple-200 font-mono text-[10px] font-bold uppercase tracking-wider">
-                  {pendingDoubleGuest.target.cardType} ({pendingDoubleGuest.currentCount}/{pendingDoubleGuest.maxCap})
-                </span>
-                <h3 className="text-lg font-black uppercase tracking-tight text-white">
-                  {isEn ? 'How many are entering?' : 'Wanaingia Wangapi Sasa?'}
-                </h3>
-                <p className="text-sm font-bold text-blue-200 bg-white/5 py-1.5 px-3 rounded-xl border border-white/10">
-                  {pendingDoubleGuest.target.name}
-                </p>
-                <p className="text-[11px] text-slate-300 leading-relaxed">
-                  {isEn
-                    ? 'Choose 1 if the second guest will arrive later (card stays open for 2nd scan), or choose all if everyone is here now.'
-                    : 'Chagua Mtu 1 kama mwenzake anakuja baadaye (kadi itakubali kuskaniwa tena akifika), au Wote kama wamefika pamoja.'}
-                </p>
-              </div>
 
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => completeGuestCheckIn(pendingDoubleGuest.target, 1)}
-                  className="w-full py-3.5 px-4 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black rounded-2xl text-xs uppercase tracking-wide shadow-lg cursor-pointer transition active:scale-[0.98] flex items-center justify-between"
-                >
-                  <span>👤 {isEn ? 'Only 1 Guest Entering' : 'Ameingia Mtu 1 Tu'}</span>
-                  <span className="bg-black/20 px-2 py-0.5 rounded-lg text-[10px] font-mono">
-                    {pendingDoubleGuest.currentCount + 1}/{pendingDoubleGuest.maxCap}
-                  </span>
-                </button>
+                {/* Viewfinder stream */}
+                <div className="relative">
+                  {snapImage ? (
+                    <div className="relative w-44 h-44 mx-auto rounded-full overflow-hidden border-4 border-emerald-500 shadow-2xl animate-[fade-in_0.3s_ease]">
+                      <img 
+                        src={snapImage} 
+                        alt="Snapped Profile" 
+                        className="w-full h-full object-cover" 
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-black/60 py-1 text-center font-mono text-[9px] text-emerald-400 font-extrabold uppercase">✓ KIMEKAMILIKA</div>
+                    </div>
+                  ) : (
+                    <div className="relative w-44 h-44 mx-auto rounded-full overflow-hidden border-4 border-white/10 bg-black shadow-inner flex items-center justify-center">
+                      {snapCameraError ? (
+                        <div className="p-3 text-center space-y-2 text-rose-300">
+                          <p className="text-[10px] leading-relaxed">{snapCameraError}</p>
+                        </div>
+                      ) : snapStream ? (
+                        <video 
+                          ref={snapVideoRef} 
+                          className="w-full h-full object-cover scale-x-[-1]" 
+                          playsInline 
+                          autoPlay 
+                          muted 
+                        />
+                      ) : (
+                        <div className="text-slate-400 space-y-1">
+                          <div className="w-6 h-6 rounded-full border-2 border-white/20 border-t-white/80 animate-spin mx-auto animate-[spin_1s_linear_infinite]"></div>
+                          <p className="text-[9px] font-mono tracking-widest uppercase">Inaanzisha...</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => completeGuestCheckIn(pendingDoubleGuest.target, pendingDoubleGuest.maxCap - pendingDoubleGuest.currentCount)}
-                  className="w-full py-3.5 px-4 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black rounded-2xl text-xs uppercase tracking-wide shadow-lg cursor-pointer transition active:scale-[0.98] flex items-center justify-between"
-                >
-                  <span>
-                    👥 {isEn
-                      ? `All ${pendingDoubleGuest.maxCap - pendingDoubleGuest.currentCount} Guests Entering`
-                      : `Wameingia Wote ${pendingDoubleGuest.maxCap - pendingDoubleGuest.currentCount}`}
-                  </span>
-                  <span className="bg-black/20 px-2 py-0.5 rounded-lg text-[10px] font-mono">
-                    {pendingDoubleGuest.maxCap}/{pendingDoubleGuest.maxCap}
-                  </span>
-                </button>
+                {/* Action buttons */}
+                <div className="flex flex-col space-y-2.5 pt-2">
+                  {snapImage ? (
+                    <div className="flex gap-2">
+                      <button 
+                        type="button"
+                        onClick={() => setSnapImage(null)}
+                        className="flex-1 py-2.5 bg-white/10 hover:bg-white/15 text-white font-bold rounded-xl transition cursor-pointer text-center text-[11px]"
+                      >
+                        🔄 Upya
+                      </button>
+                      <button 
+                        type="button"
+                        onClick={handleSaveSnappedPhoto}
+                        className="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 to-blue-600 hover:shadow-[0_0_15px_rgba(16,185,129,0.3)] text-white font-bold rounded-xl transition shadow-md cursor-pointer text-center text-[11px]"
+                      >
+                        {isEn ? 'Save ✓' : 'Hifadhi ✓'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex gap-2">
+                      <button 
+                        type="button"
+                        onClick={() => setPhotoGuest(null)}
+                        className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 text-slate-300 font-bold rounded-xl transition cursor-pointer text-center text-[11px]"
+                      >
+                        {isEn ? 'Cancel' : 'Ghairi'}
+                      </button>
+                      <button 
+                        type="button"
+                        disabled={!snapStream}
+                        onClick={handleCapturePhoto}
+                        className="flex-1 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 disabled:opacity-55 disabled:cursor-not-allowed hover:shadow-[0_0_15px_rgba(59,130,246,0.30)] text-white font-bold rounded-xl transition shadow-md cursor-pointer text-center text-[11px]"
+                      >
+                        {isEn ? '📸 Take Photo' : '📸 Piga Picha'}
+                      </button>
+                    </div>
+                  )}
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingDoubleGuest(null);
-                    isProcessingRef.current = false;
-                    lockCodeRef.current = null;
-                  }}
-                  className="w-full py-2.5 px-4 bg-white/5 hover:bg-white/10 text-slate-300 font-bold rounded-xl text-xs cursor-pointer transition border border-white/10"
-                >
-                  {isEn ? 'Cancel' : 'Ghairi'}
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
+
+      {/* 5. Modal: DOUBLE / Multi-Guest Card Split Admission Selector (Portaled to document.body to stay centered in viewport) */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {pendingDoubleGuest && (
+            <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 z-[9999]">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.94, y: 10 }}
+                className="bg-[#091124] border border-blue-500/40 rounded-3xl p-6 sm:p-7 max-w-sm w-full shadow-2xl text-white space-y-5 text-center max-h-[90vh] overflow-y-auto"
+              >
+                <div className="space-y-2">
+                  <div className="w-12 h-12 mx-auto rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center">
+                    <Users className="w-6 h-6 text-blue-400" />
+                  </div>
+                  <span className="inline-block px-3 py-0.5 rounded-full bg-purple-500/20 border border-purple-500/30 text-purple-200 font-mono text-[10px] font-bold uppercase tracking-wider">
+                    {pendingDoubleGuest.target.cardType} ({pendingDoubleGuest.currentCount}/{pendingDoubleGuest.maxCap})
+                  </span>
+                  <h3 className="text-lg font-black uppercase tracking-tight text-white">
+                    {isEn ? 'How many are entering?' : 'Wanaingia Wangapi Sasa?'}
+                  </h3>
+                  <p className="text-sm font-bold text-blue-200 bg-white/5 py-1.5 px-3 rounded-xl border border-white/10">
+                    {pendingDoubleGuest.target.name}
+                  </p>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {isEn
+                      ? 'Choose 1 if the second guest will arrive later (card stays open for 2nd scan), or choose all if everyone is here now.'
+                      : 'Chagua Mtu 1 kama mwenzake anakuja baadaye (kadi itakubali kuskaniwa tena akifika), au Wote kama wamefika pamoja.'}
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => completeGuestCheckIn(pendingDoubleGuest.target, 1)}
+                    className="w-full py-3.5 px-4 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black rounded-2xl text-xs uppercase tracking-wide shadow-lg cursor-pointer transition active:scale-[0.98] flex items-center justify-between"
+                  >
+                    <span>👤 {isEn ? 'Only 1 Guest Entering' : 'Ameingia Mtu 1 Tu'}</span>
+                    <span className="bg-black/20 px-2 py-0.5 rounded-lg text-[10px] font-mono">
+                      {pendingDoubleGuest.currentCount + 1}/{pendingDoubleGuest.maxCap}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => completeGuestCheckIn(pendingDoubleGuest.target, pendingDoubleGuest.maxCap - pendingDoubleGuest.currentCount)}
+                    className="w-full py-3.5 px-4 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black rounded-2xl text-xs uppercase tracking-wide shadow-lg cursor-pointer transition active:scale-[0.98] flex items-center justify-between"
+                  >
+                    <span>
+                      👥 {isEn
+                        ? `All ${pendingDoubleGuest.maxCap - pendingDoubleGuest.currentCount} Guests Entering`
+                        : `Wameingia Wote ${pendingDoubleGuest.maxCap - pendingDoubleGuest.currentCount}`}
+                    </span>
+                    <span className="bg-black/20 px-2 py-0.5 rounded-lg text-[10px] font-mono">
+                      {pendingDoubleGuest.maxCap}/{pendingDoubleGuest.maxCap}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingDoubleGuest(null);
+                      isProcessingRef.current = false;
+                      lockCodeRef.current = null;
+                    }}
+                    className="w-full py-2.5 px-4 bg-white/5 hover:bg-white/10 text-slate-300 font-bold rounded-xl text-xs cursor-pointer transition border border-white/10"
+                  >
+                    {isEn ? 'Cancel' : 'Ghairi'}
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
 
     </div>
   );
