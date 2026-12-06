@@ -139,7 +139,9 @@ export default function EventReports({
   const checkedInWakwe = useMemo(() => checkedInGuests.filter(g => g.cardType === 'WAKWE' || g.cardType === 'UNCLASSIFIED').length, [checkedInGuests]);
   const expectedButNotArrived = Math.max(0, attendingCount - checkedInCount);
   const arrivedPax = checkedInGuests.reduce((acc, curr) => {
-    const count = getGuestPax(curr);
+    const count = typeof curr.checkedInCount === 'number' && curr.checkedInCount > 0
+      ? curr.checkedInCount
+      : getGuestPax(curr);
     return acc + count;
   }, 0);
 

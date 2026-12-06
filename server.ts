@@ -3315,8 +3315,13 @@ async function startServer() {
             let mergedPhotoUrl = cg.photoUrl;
             let mergedCheckedIn = cg.checkedIn;
             let mergedCheckedInTime = cg.checkedInTime;
+            let mergedCheckedInCount = typeof cg.checkedInCount === 'number' ? cg.checkedInCount : (cg.checkedIn ? getGuestCardCapacity(cg) : 0);
+            let mergedCheckedInTimes = Array.isArray(cg.checkedInTimes) ? cg.checkedInTimes : (cg.checkedInTime ? [String(cg.checkedInTime)] : []);
             let mergedRsvpUpdatedAt = cg.rsvpUpdatedAt;
             let mergedRsvpSeen = cg.rsvpSeen === undefined ? sg.rsvpSeen : cg.rsvpSeen;
+
+            const actionLower = String(req.body.auditLog?.action || req.body.auditLog?.details || '').toLowerCase();
+            const isExplicitReset = actionLower.includes('reset') || actionLower.includes('amefuta') || actionLower.includes('rudisha');
 
             // 1. Keep server RSVP status if the client has 'Bado' / empty but the server has a real RSVP response
             const serverHasRealRsvp = sg.rsvpStatus && sg.rsvpStatus !== "Bado";
@@ -3338,10 +3343,16 @@ async function startServer() {
               mergedRsvpSeen = cg.rsvpSeen;
             }
 
-            // 2. Keep server checked-in status if the server has checkedIn = true but client has it as false / falsy
-            if (sg.checkedIn && !cg.checkedIn) {
-              mergedCheckedIn = true;
-              mergedCheckedInTime = sg.checkedInTime;
+            // 2. Keep server checked-in progress (count + timestamps) if server is ahead, unless explicitly reset
+            if (!isExplicitReset) {
+              const sgCount = typeof sg.checkedInCount === 'number' ? sg.checkedInCount : (sg.checkedIn ? getGuestCardCapacity(sg) : 0);
+              const sgTimes = Array.isArray(sg.checkedInTimes) ? sg.checkedInTimes : (sg.checkedInTime ? [String(sg.checkedInTime)] : []);
+              if ((sg.checkedIn && !cg.checkedIn) || sgCount > mergedCheckedInCount) {
+                mergedCheckedIn = sg.checkedIn || cg.checkedIn;
+                mergedCheckedInTime = sg.checkedInTime || cg.checkedInTime;
+                mergedCheckedInCount = Math.max(sgCount, mergedCheckedInCount);
+                mergedCheckedInTimes = sgTimes.length >= mergedCheckedInTimes.length ? sgTimes : mergedCheckedInTimes;
+              }
             }
 
             // 3. Keep server snapped check-in photos if the client lacks them
@@ -3352,7 +3363,6 @@ async function startServer() {
             let mergedSmsCount = cg.smsCount !== undefined ? cg.smsCount : sg.smsCount;
             let mergedWhatsappCount = cg.whatsappCount !== undefined ? cg.whatsappCount : sg.whatsappCount;
 
-            const isExplicitReset = req.body.auditLog?.action?.toLowerCase().includes('reset') || req.body.auditLog?.action?.toLowerCase().includes('amefuta');
             const isSent = (s: any) => typeof s === 'string' && (s.toLowerCase() === 'imetumia' || s.toLowerCase() === 'sent' || s.toLowerCase() === 'delivered' || s.toLowerCase() === 'imefika' || s.toLowerCase() === 'imesomwa' || s.toLowerCase() === 'read');
 
             let mergedSmsStatus = cg.smsStatus;
@@ -3434,6 +3444,8 @@ async function startServer() {
               rsvpComment: mergedRsvpComment,
               checkedIn: mergedCheckedIn,
               checkedInTime: mergedCheckedInTime,
+              checkedInCount: mergedCheckedInCount,
+              checkedInTimes: mergedCheckedInTimes,
               photoUrl: mergedPhotoUrl,
               rsvpUpdatedAt: mergedRsvpUpdatedAt,
               rsvpSeen: mergedRsvpSeen,
@@ -5114,6 +5126,24 @@ Lema, Nguvu Moja!`;
     };
   };
 
+  const getGuestCardCapacity = (g: any): number => {
+    const upper = String(g?.cardType || "").toUpperCase();
+    if (upper.includes("DOUBLE") || upper.includes("COUPLE")) {
+      return Math.max(2, Number(g?.maxGuests) || 2);
+    }
+    if (Number(g?.maxGuests) && Number(g.maxGuests) > 1) {
+      return Number(g.maxGuests);
+    }
+    return 1;
+  };
+
+  const getGuestCheckedInCount = (g: any): number => {
+    if (typeof g?.checkedInCount === "number" && g.checkedInCount > 0) {
+      return g.checkedInCount;
+    }
+    return g?.checkedIn ? getGuestCardCapacity(g) : 0;
+  };
+
   const sanitizeScannerGuest = (g: any, permissions: { allowRsvp: boolean; maskPhones: boolean }) => ({
     id: g.id,
     eventId: g.eventId,
@@ -5121,9 +5151,11 @@ Lema, Nguvu Moja!`;
     name: g.name,
     phone: permissions.maskPhones ? maskPhoneNumber(g.phone) : String(g.phone || ""),
     cardType: g.cardType || "SINGLE",
-    maxGuests: g.maxGuests || (g.cardType === "DOUBLE" || g.cardType === "COUPLE" ? 2 : 1),
+    maxGuests: getGuestCardCapacity(g),
     checkedIn: !!g.checkedIn,
     checkedInTime: g.checkedInTime || "",
+    checkedInCount: getGuestCheckedInCount(g),
+    checkedInTimes: Array.isArray(g.checkedInTimes) ? g.checkedInTimes : (g.checkedInTime ? [String(g.checkedInTime)] : []),
     photoUrl: g.photoUrl || "",
     tableNumber: g.customFields?.tableNumber || g.tableNumber || "",
     rsvpStatus: g.rsvpStatus || "Bado",
@@ -5555,7 +5587,7 @@ Lema, Nguvu Moja!`;
       if (!auth) return;
       const { db, link, session } = auth;
 
-      const { guestId, code, photoUrl, checkedInTime } = req.body || {};
+      const { guestId, code, photoUrl, checkedInTime, admitCount } = req.body || {};
       const searchId = String(guestId || "").trim();
       const searchCode = String(code || "").trim().toLowerCase();
       if (!searchId && !searchCode) {
@@ -5576,6 +5608,7 @@ Lema, Nguvu Moja!`;
 
       const target = { ...guests[idx] };
       const nowTime = checkedInTime ? String(checkedInTime).slice(0, 40) : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      let checkInDetailSuffix = "";
 
       if (photoUrl !== undefined) {
         if (photoUrl === "") {
@@ -5586,11 +5619,33 @@ Lema, Nguvu Moja!`;
           return res.status(400).json({ error: "Muundo wa picha si sahihi." });
         }
       } else {
+        const maxCap = getGuestCardCapacity(target);
+        const prevCount = getGuestCheckedInCount(target);
+        if (prevCount >= maxCap) {
+          return res.status(409).json({
+            error: `Kadi hii tayari imekamilika (${prevCount}/${maxCap} wameshaingia).`,
+            alreadyFull: true,
+            guest: sanitizeScannerGuest(target, session),
+          });
+        }
+
+        const requestedAdd = Number(admitCount);
+        const addCount = (!isNaN(requestedAdd) && requestedAdd >= 1)
+          ? Math.min(maxCap - prevCount, Math.round(requestedAdd))
+          : 1;
+        const nextCount = prevCount + addCount;
+        const prevTimes = Array.isArray(target.checkedInTimes)
+          ? target.checkedInTimes.map((t: any) => String(t))
+          : (target.checkedInTime ? [String(target.checkedInTime)] : []);
+
         target.checkedIn = true;
+        target.checkedInCount = nextCount;
+        target.checkedInTimes = [...prevTimes, nowTime];
         if (!target.checkedInTime) {
           target.checkedInTime = nowTime;
         }
         link.scanCount = (link.scanCount || 0) + 1;
+        checkInDetailSuffix = ` [${nextCount}/${maxCap}]`;
       }
       link.lastUsedAt = new Date().toISOString();
 
@@ -5604,7 +5659,7 @@ Lema, Nguvu Moja!`;
           timestamp: new Date().toISOString(),
           user: `Mlangoni (${session.label})`,
           action: photoUrl !== undefined ? "Picha ya Mgeni Mlangoni" : "Uhakiki wa Mgeni Mlangoni (Check-in)",
-          details: `${target.name} (${target.code})`,
+          details: `${target.name} (${target.code})${checkInDetailSuffix}`,
           ipAddress: Array.isArray(clientIp) ? clientIp.join(", ") : String(clientIp),
         },
         ...(Array.isArray(db.auditLogs) ? db.auditLogs : []),

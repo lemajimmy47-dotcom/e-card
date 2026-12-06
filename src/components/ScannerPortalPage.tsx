@@ -116,7 +116,7 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
     return () => clearInterval(timer);
   }, [sessionToken, isEn]);
 
-  const handleScannerCheckIn = async (guestId: string, payload: { checkedInTime?: string; photoUrl?: string }) => {
+  const handleScannerCheckIn = async (guestId: string, payload: { checkedInTime?: string; photoUrl?: string; admitCount?: number }) => {
     if (!sessionToken) throw new Error('Hakuna kikao hai.');
     const res = await fetch('/api/scanner-portal/check-in', {
       method: 'POST',
@@ -133,6 +133,10 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
       throw new Error(errData.error || 'Unauthorized');
     }
     const data = await res.json();
+    if (res.status === 409 && data.guest) {
+      setGuests(prev => prev.map(g => (g.id === data.guest.id ? data.guest : g)));
+      throw new Error(data.error || 'Card already full');
+    }
     if (!res.ok) throw new Error(data.error || 'Check-in failed');
     if (data.guest) {
       setGuests(prev => prev.map(g => (g.id === data.guest.id ? data.guest : g)));

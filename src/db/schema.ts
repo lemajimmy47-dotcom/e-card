@@ -46,6 +46,8 @@ export const guests = pgTable("guests", {
   rsvpComment: text("rsvp_comment"),
   checkedIn: boolean("checked_in").default(false),
   checkedInTime: text("checked_in_time"),
+  checkedInCount: integer("checked_in_count").default(0),
+  checkedInTimes: jsonb("checked_in_times"),
   photoUrl: text("photo_url"),
   cardImageUrl: text("card_image_url"),
   smsCount: integer("sms_count").default(0),

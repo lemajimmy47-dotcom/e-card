@@ -186,6 +186,8 @@ export interface Guest {
   rsvpComment?: string;
   checkedIn: boolean;
   checkedInTime?: string;
+  checkedInCount?: number; // Number of guests admitted on this card (supports split Double entries 1/2 -> 2/2)
+  checkedInTimes?: string[]; // Timestamps of each admission on this card
   photoUrl?: string; // Opt photo taken during check-in
   cardImageUrl?: string; // Generated preview image
   smsCount?: number;

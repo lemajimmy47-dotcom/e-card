@@ -123,6 +123,8 @@ export async function ensureTablesExist(): Promise<void> {
         "rsvp_comment" text,
         "checked_in" boolean DEFAULT false,
         "checked_in_time" text,
+        "checked_in_count" integer DEFAULT 0,
+        "checked_in_times" jsonb,
         "photo_url" text,
         "card_image_url" text,
         "sms_count" integer DEFAULT 0,
@@ -270,6 +272,8 @@ export async function ensureTablesExist(): Promise<void> {
         ALTER TABLE "guests" ADD COLUMN IF NOT EXISTS "thank_you_whatsapp_status" text DEFAULT 'Sijatuma';
         ALTER TABLE "guests" ADD COLUMN IF NOT EXISTS "last_sent_channel" text;
         ALTER TABLE "guests" ADD COLUMN IF NOT EXISTS "last_sent_lang" text;
+        ALTER TABLE "guests" ADD COLUMN IF NOT EXISTS "checked_in_count" integer DEFAULT 0;
+        ALTER TABLE "guests" ADD COLUMN IF NOT EXISTS "checked_in_times" jsonb;
         ALTER TABLE "events" ADD COLUMN IF NOT EXISTS "venue_location" text;
         ALTER TABLE "events" ADD COLUMN IF NOT EXISTS "admin_alert_whatsapp_phone" text;
         ALTER TABLE "sms_gateway_settings" ADD COLUMN IF NOT EXISTS "admin_alert_whatsapp_phone" text;
@@ -402,6 +406,8 @@ export async function seedFromBackupFile(): Promise<boolean> {
           rsvpComment: g.rsvpComment ? String(g.rsvpComment) : null,
           checkedIn: g.checkedIn === true,
           checkedInTime: g.checkedInTime ? String(g.checkedInTime) : null,
+          checkedInCount: typeof g.checkedInCount === "number" ? g.checkedInCount : (g.checkedIn === true ? (String(g.cardType).toUpperCase().includes('DOUBLE') ? 2 : 1) : 0),
+          checkedInTimes: Array.isArray(g.checkedInTimes) ? g.checkedInTimes : (g.checkedInTime ? [String(g.checkedInTime)] : []),
           photoUrl: g.photoUrl ? String(g.photoUrl) : null,
           cardImageUrl: g.cardImageUrl ? String(g.cardImageUrl) : null,
           smsCount: typeof g.smsCount === "number" ? g.smsCount : 0,
@@ -702,6 +708,10 @@ export async function fetchFullStateFromDB(): Promise<any> {
         rsvpComment: g.rsvpComment || "",
         checkedIn: g.checkedIn || false,
         checkedInTime: g.checkedInTime || "",
+        checkedInCount: (typeof g.checkedInCount === "number" && g.checkedInCount > 0)
+          ? g.checkedInCount
+          : (g.checkedIn ? (String(g.cardType).toUpperCase().includes('DOUBLE') || String(g.cardType).toUpperCase().includes('COUPLE') ? Math.max(2, Number(g.maxGuests) || 2) : (Number(g.maxGuests) > 1 ? Number(g.maxGuests) : 1)) : 0),
+        checkedInTimes: Array.isArray(g.checkedInTimes) ? g.checkedInTimes : (g.checkedInTime ? [g.checkedInTime] : []),
         photoUrl: g.photoUrl || "",
         cardImageUrl: g.cardImageUrl || "",
         smsCount: g.smsCount || 0,
@@ -1023,6 +1033,8 @@ export async function syncStateToRelationalDB(data: any): Promise<void> {
             rsvpComment: g.rsvpComment ? String(g.rsvpComment) : null,
             checkedIn: g.checkedIn === true,
             checkedInTime: g.checkedInTime ? String(g.checkedInTime) : null,
+            checkedInCount: typeof g.checkedInCount === "number" ? g.checkedInCount : (g.checkedIn === true ? (String(g.cardType).toUpperCase().includes('DOUBLE') ? 2 : 1) : 0),
+            checkedInTimes: Array.isArray(g.checkedInTimes) ? g.checkedInTimes : (g.checkedInTime ? [String(g.checkedInTime)] : []),
             photoUrl: g.photoUrl ? String(g.photoUrl) : null,
             cardImageUrl: g.cardImageUrl ? String(g.cardImageUrl) : null,
             smsCount: typeof g.smsCount === "number" ? g.smsCount : 0,
@@ -1081,6 +1093,8 @@ export async function syncStateToRelationalDB(data: any): Promise<void> {
               rsvpComment: sql`EXCLUDED.rsvp_comment`,
               checkedIn: sql`EXCLUDED.checked_in`,
               checkedInTime: sql`EXCLUDED.checked_in_time`,
+              checkedInCount: sql`EXCLUDED.checked_in_count`,
+              checkedInTimes: sql`EXCLUDED.checked_in_times`,
               photoUrl: sql`EXCLUDED.photo_url`,
               cardImageUrl: sql`EXCLUDED.card_image_url`,
               smsCount: sql`EXCLUDED.sms_count`,
