@@ -1307,14 +1307,6 @@ Lema, Nguvu Moja!`);
                 </button>
                 <button
                   type="button"
-                  onClick={() => insertTag('{muhtasari_mfupi_madeni}')}
-                  title="Muhtasari Mfupi wa Ada na Faini Zote"
-                  className="px-2 py-0.5 rounded bg-red-500/20 hover:bg-red-500/30 text-red-300 text-[10.5px] font-mono border border-red-500/40 cursor-pointer font-bold"
-                >
-                  {"{muhtasari_mfupi_madeni}"}
-                </button>
-                <button
-                  type="button"
                   onClick={() => insertTag('{jumlaKuu}')}
                   title="Jumla Kuu (Ada + Faini Zote)"
                   className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[10.5px] font-mono border border-emerald-500/40 cursor-pointer font-bold"

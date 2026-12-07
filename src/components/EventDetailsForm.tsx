@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Save, Calendar, Clock, MapPin, Layers, Phone, Edit3, User, Check, Heart, Eye, Navigation, Sparkles } from 'lucide-react';
+import { Save, Calendar, Clock, MapPin, Layers, Phone, Edit3, User, Check, Heart, Eye, Navigation } from 'lucide-react';
 import { EventDetails } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -37,23 +37,6 @@ export default function EventDetailsForm({ initialData, isAlreadySaved, onSave, 
     setFormData({ ...initialData });
     setIsEditing(!isAlreadySaved);
   }, [initialData, isAlreadySaved]);
-
-  const isKipaimara =
-    (formData.senderId || '').toUpperCase().includes('KIPAIMARA') ||
-    (formData.eventType || '').toUpperCase().includes('KIPAIMARA') ||
-    (formData.name || '').toLowerCase().includes('kipaimara');
-
-  const kipaimaraMode = formData.smsTemplates?.kipaimaraMode || 'same_day';
-
-  const updateKipaimaraField = (patch: Partial<NonNullable<EventDetails['smsTemplates']>>) => {
-    setFormData(prev => ({
-      ...prev,
-      smsTemplates: {
-        ...(prev.smsTemplates || {}),
-        ...patch
-      }
-    }));
-  };
 
   const getFieldHelp = (fieldName: keyof EventDetails, fallbackPlaceholder: string) => {
     let val = (formData[fieldName] as string) || "";
@@ -220,57 +203,10 @@ export default function EventDetailsForm({ initialData, isAlreadySaved, onSave, 
               </h4>
 
               <div className="space-y-3.5 text-[11.5px]">
-                {isKipaimara && (
-                  <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 space-y-2">
-                    <div className="flex items-center gap-1.5 text-indigo-300 font-bold text-[10.5px] uppercase tracking-wider">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>
-                        {kipaimaraMode === 'celebration_only'
-                          ? (language === 'sw' ? 'Mpangilio: Sherehe ya Pongezi Pekee (Bila Ibada siku hiyo)' : 'Mode: Celebration Only (No Church Service that day)')
-                          : kipaimaraMode === 'separate_dates'
-                            ? (language === 'sw' ? 'Mpangilio: Ibada & Sherehe Tarehe Tofauti' : 'Mode: Service & Celebration on Different Dates')
-                            : (language === 'sw' ? 'Mpangilio: Ibada na Sherehe Siku Moja' : 'Mode: Service & Celebration Same Day')}
-                      </span>
-                    </div>
-                    {formData.smsTemplates?.kipaimaraCandidateName && (
-                      <p className="text-white text-[11px]">
-                        <span className="text-slate-400">{language === 'sw' ? 'Mkipaimara:' : 'Confirmand:'}</span>{' '}
-                        <strong>{formData.smsTemplates.kipaimaraCandidateName}</strong>
-                      </p>
-                    )}
-                    {kipaimaraMode === 'same_day' && (formData.smsTemplates?.kipaimaraChurchName || formData.smsTemplates?.kipaimaraServiceTime) && (
-                      <p className="text-indigo-200 text-[11px]">
-                        <span className="text-slate-400">{language === 'sw' ? 'Ibada Kanisani:' : 'Church Service:'}</span>{' '}
-                        {formData.smsTemplates?.kipaimaraChurchName || '-'}{' '}
-                        {formData.smsTemplates?.kipaimaraServiceTime ? `(${formData.smsTemplates.kipaimaraServiceTime})` : ''}
-                      </p>
-                    )}
-                    {kipaimaraMode === 'separate_dates' && (formData.smsTemplates?.kipaimaraServiceDate || formData.smsTemplates?.kipaimaraChurchName) && (
-                      <p className="text-indigo-200 text-[11px]">
-                        <span className="text-slate-400">{language === 'sw' ? 'Ibada Kanisani:' : 'Church Service:'}</span>{' '}
-                        {formData.smsTemplates?.kipaimaraServiceDate || '-'}{' '}
-                        {formData.smsTemplates?.kipaimaraServiceTime ? `• ${formData.smsTemplates.kipaimaraServiceTime}` : ''}{' '}
-                        {formData.smsTemplates?.kipaimaraChurchName ? `• ${formData.smsTemplates.kipaimaraChurchName}` : ''}
-                      </p>
-                    )}
-                    {kipaimaraMode === 'celebration_only' && formData.smsTemplates?.kipaimaraMentionPriorService && formData.smsTemplates?.kipaimaraServiceDate && (
-                      <p className="text-indigo-200 text-[11px] italic">
-                        {language === 'sw'
-                          ? `Ibada ilifanyika tarehe ${formData.smsTemplates.kipaimaraServiceDate}`
-                          : `Confirmation service took place on ${formData.smsTemplates.kipaimaraServiceDate}`}
-                      </p>
-                    )}
-                  </div>
-                )}
-
                 <div className="flex items-start space-x-3">
                   <Calendar className="w-4 h-4 text-blue-405 mt-0.5 shrink-0" />
                   <div>
-                    <p className="text-slate-400 text-[10px] uppercase font-mono">
-                      {isKipaimara
-                        ? (language === 'sw' ? 'Tarehe ya Sherehe' : 'Celebration Date')
-                        : 'Tarehe ya Tukio (Date)'}
-                    </p>
+                    <p className="text-slate-400 text-[10px] uppercase font-mono">Tarehe ya Tukio (Date)</p>
                     <p className="font-semibold text-white mt-0.5">{formData.date || 'Not Provided'}</p>
                   </div>
                 </div>
@@ -411,17 +347,7 @@ export default function EventDetailsForm({ initialData, isAlreadySaved, onSave, 
                 id="input-sender-id"
                 required
                 value={formData.senderId}
-                onChange={(e) => {
-                  const nextType = e.target.value;
-                  setFormData(prev => ({
-                    ...prev,
-                    senderId: nextType,
-                    eventType: nextType,
-                    smsTemplates: nextType === 'KIPAIMARA'
-                      ? { ...(prev.smsTemplates || {}), kipaimaraMode: prev.smsTemplates?.kipaimaraMode || 'same_day' }
-                      : prev.smsTemplates
-                  }));
-                }}
+                onChange={(e) => setFormData({ ...formData, senderId: e.target.value })}
                 className="w-full bg-[#050b18] border border-[#1b253b] rounded-xl px-4 py-2.5 text-white focus:outline-[#2563eb] cursor-pointer"
               >
                 <option value="" disabled>-- Chagua Aina ya Tukio --</option>
@@ -443,8 +369,8 @@ export default function EventDetailsForm({ initialData, isAlreadySaved, onSave, 
                 id="input-event-name"
                 type="text"
                 required
-                value={getFieldHelp('name', isKipaimara ? 'Kipaimara cha Daniel Lema' : 'Wedding of Jimson').value}
-                placeholder={getFieldHelp('name', isKipaimara ? 'Kipaimara cha Daniel Lema' : 'Wedding of Jimson').placeholder}
+                value={getFieldHelp('name', 'Wedding of Jimson').value}
+                placeholder={getFieldHelp('name', 'Wedding of Jimson').placeholder}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all font-bold placeholder-slate-500/50"
               />
@@ -481,156 +407,6 @@ export default function EventDetailsForm({ initialData, isAlreadySaved, onSave, 
 
           </div>
 
-          {/* Kipaimara Specialized Configuration Panel */}
-          {isKipaimara && (
-            <div className="space-y-4 bg-indigo-500/10 border border-indigo-500/25 p-4 sm:p-5 rounded-2xl">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-indigo-500/20 pb-3">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" />
-                  <div>
-                    <h4 className="font-bold text-indigo-300 text-xs uppercase tracking-wider">
-                      {language === 'sw' ? 'Mpangilio Maalum wa Kipaimara' : 'Confirmation (Kipaimara) Schedule Mode'}
-                    </h4>
-                    <p className="text-[10.5px] text-slate-300 mt-0.5">
-                      {language === 'sw'
-                        ? 'Chagua kama mwaliko huu unajumuisha Ibada Kanisani au ni Sherehe ya Pongezi pekee.'
-                        : 'Choose whether this invitation includes the Church Service or is for the Celebration only.'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3 Kipaimara Mode Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                {[
-                  {
-                    id: 'celebration_only' as const,
-                    title: language === 'sw' ? 'Sherehe ya Pongezi Pekee' : 'Celebration Only',
-                    desc: language === 'sw' ? 'Bila Ibada siku hiyo (mf. Ibada ilifanyika siku nyingine)' : 'No church service on this day'
-                  },
-                  {
-                    id: 'same_day' as const,
-                    title: language === 'sw' ? 'Ibada & Sherehe Siku Moja' : 'Service & Celebration Same Day',
-                    desc: language === 'sw' ? 'Kanisani kisha Sherehe ukumbini siku hiyohiyo' : 'Church Mass followed by party same day'
-                  },
-                  {
-                    id: 'separate_dates' as const,
-                    title: language === 'sw' ? 'Tarehe Tofauti (Vyote)' : 'Different Dates (Both)',
-                    desc: language === 'sw' ? 'Alika kwenye Ibada tarehe yake na Sherehe tarehe nyingine' : 'Show separate dates for Church & Party'
-                  }
-                ].map((opt) => {
-                  const active = kipaimaraMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updateKipaimaraField({ kipaimaraMode: opt.id })}
-                      className={`text-left p-3 rounded-xl border transition cursor-pointer ${
-                        active
-                          ? 'bg-indigo-600/25 border-indigo-400 text-white shadow-[0_0_15px_rgba(99,102,241,0.2)]'
-                          : 'bg-[#050b18]/70 border-white/10 text-slate-300 hover:border-indigo-400/40'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[11px]">{opt.title}</span>
-                        {active && <Check className="w-3.5 h-3.5 text-indigo-300 shrink-0" />}
-                      </div>
-                      <p className="text-[10px] text-slate-400 mt-1 leading-snug">{opt.desc}</p>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Candidate Name & Conditional Service Fields */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-                <div className="space-y-1">
-                  <label className="font-semibold text-slate-300 block text-[11px]">
-                    {language === 'sw' ? 'Jina la Mkipaimara (Hiari)' : 'Confirmand Name (Optional)'}
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.smsTemplates?.kipaimaraCandidateName || ''}
-                    placeholder={language === 'sw' ? 'Mfano: Daniel Fanuel Lema' : 'e.g. Daniel Fanuel Lema'}
-                    onChange={(e) => updateKipaimaraField({ kipaimaraCandidateName: e.target.value })}
-                    className="w-full bg-[#050b18] border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-[#6366f1] placeholder-slate-500/50"
-                  />
-                </div>
-
-                {kipaimaraMode === 'celebration_only' && (
-                  <div className="space-y-2 flex flex-col justify-center">
-                    <label className="flex items-center gap-2 cursor-pointer text-[11px] font-semibold text-indigo-200 select-none">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(formData.smsTemplates?.kipaimaraMentionPriorService)}
-                        onChange={(e) => updateKipaimaraField({ kipaimaraMentionPriorService: e.target.checked })}
-                        className="w-4 h-4 rounded accent-indigo-500 cursor-pointer"
-                      />
-                      <span>
-                        {language === 'sw'
-                          ? 'Taja kwa kifupi tarehe iliyofanyika Ibada (hiari)'
-                          : 'Briefly mention the date the Church Service took place (optional)'}
-                      </span>
-                    </label>
-                    {formData.smsTemplates?.kipaimaraMentionPriorService && (
-                      <input
-                        type="date"
-                        value={formData.smsTemplates?.kipaimaraServiceDate || ''}
-                        onChange={(e) => updateKipaimaraField({ kipaimaraServiceDate: e.target.value })}
-                        className="w-full bg-[#050b18] border border-indigo-500/30 rounded-xl px-4 py-2 text-white focus:outline-[#6366f1] font-bold text-xs cursor-pointer"
-                        style={{ colorScheme: 'dark' }}
-                      />
-                    )}
-                  </div>
-                )}
-
-                {(kipaimaraMode === 'same_day' || kipaimaraMode === 'separate_dates') && (
-                  <>
-                    <div className="space-y-1">
-                      <label className="font-semibold text-slate-300 block text-[11px]">
-                        {language === 'sw' ? 'Kanisa / Parokia ya Ibada' : 'Church / Parish Name'}
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.smsTemplates?.kipaimaraChurchName || ''}
-                        placeholder={language === 'sw' ? 'Mfano: Parokia ya Mt. Petro, Oysterbay' : 'e.g. St. Peter Parish'}
-                        onChange={(e) => updateKipaimaraField({ kipaimaraChurchName: e.target.value })}
-                        className="w-full bg-[#050b18] border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-[#6366f1] placeholder-slate-500/50"
-                      />
-                    </div>
-
-                    {kipaimaraMode === 'separate_dates' && (
-                      <div className="space-y-1">
-                        <label className="font-semibold text-slate-300 block text-[11px]">
-                          {language === 'sw' ? 'Tarehe ya Ibada Kanisani' : 'Church Service Date'}
-                        </label>
-                        <input
-                          type="date"
-                          value={formData.smsTemplates?.kipaimaraServiceDate || ''}
-                          onChange={(e) => updateKipaimaraField({ kipaimaraServiceDate: e.target.value })}
-                          className="w-full bg-[#050b18] border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-[#6366f1] font-bold text-xs cursor-pointer"
-                          style={{ colorScheme: 'dark' }}
-                        />
-                      </div>
-                    )}
-
-                    <div className="space-y-1">
-                      <label className="font-semibold text-slate-300 block text-[11px]">
-                        {language === 'sw' ? 'Saa ya Ibada Kanisani' : 'Church Service Time'}
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.smsTemplates?.kipaimaraServiceTime || ''}
-                        placeholder={language === 'sw' ? 'Mfano: 09:00 Asubuhi' : 'e.g. 09:00 AM'}
-                        onChange={(e) => updateKipaimaraField({ kipaimaraServiceTime: e.target.value })}
-                        className="w-full bg-[#050b18] border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-[#6366f1] placeholder-slate-500/50"
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
           {/* Date, Time & Period Grid */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-white/5 p-4 rounded-2xl border border-white/10">
             
@@ -638,11 +414,7 @@ export default function EventDetailsForm({ initialData, isAlreadySaved, onSave, 
             <div className="space-y-1">
               <label className="font-semibold text-slate-300 flex items-center gap-1" htmlFor="input-event-date">
                 <Calendar className="w-3.5 h-3.5 text-blue-400" />
-                <span>
-                  {isKipaimara
-                    ? (language === 'sw' ? 'Tarehe ya Sherehe' : 'Celebration Date')
-                    : (language === 'sw' ? 'Tarehe ya Sherehe' : 'Event Calendar Date')}
-                </span>
+                <span>{language === 'sw' ? 'Tarehe ya Sherehe' : 'Event Calendar Date'}</span>
               </label>
               <input 
                 id="input-event-date"

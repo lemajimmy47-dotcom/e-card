@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Send, RefreshCw, CheckCircle, MessageCircle, AlertCircle, PlayCircle, ArrowRight, X, Clipboard, Check, ExternalLink, Smartphone, MessageSquare, Search, User, Filter, Zap, Clock, Eye, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
 import { EventDetails, Guest, TemplateSettings } from '../types';
-import { drawCardToCanvas, generateGuestCardImage, getCardDimensions, preloadImage } from '../utils/canvasHelper';
+import { drawCardToCanvas, generateGuestCardImage, preloadImage } from '../utils/canvasHelper';
 import { safeLocalStorage } from '../utils/storage';
 import { convertWebPToJpeg } from '../utils/imageUtils';
 import { isStatusSent } from '../utils/statusHelper';
@@ -105,9 +105,9 @@ export default function SendMessages({ event, settings, guests, language, onUpda
     const guest = activeSendTarget.guest;
     const canvas = document.createElement('canvas');
     
-    const dims = getCardDimensions(settings.orientation, 3);
-    canvas.width = dims.width;
-    canvas.height = dims.height;
+    const scaleFactor = 3;
+    canvas.width = (settings.orientation === 'landscape' ? 600 : 450) * scaleFactor;
+    canvas.height = (settings.orientation === 'landscape' ? 450 : 600) * scaleFactor;
     setModalImageLoaded(false);
     drawCardToCanvas(
       canvas, 
@@ -339,191 +339,39 @@ Mawasiliano:
 
 Karibu sana!`;
 
-  const getKipaimaraModeForEvent = (ev?: EventDetails) => ev?.smsTemplates?.kipaimaraMode || 'same_day';
-  const checkIsKipaimaraEvent = (ev?: EventDetails) =>
-    Boolean(
-      ev &&
-      ((ev.senderId || '').toUpperCase().includes('KIPAIMARA') ||
-        (ev.eventType || '').toUpperCase().includes('KIPAIMARA') ||
-        (ev.name || '').toLowerCase().includes('kipaimara'))
-    );
-
-  const getDefaultInviteForEvent = (ev: EventDetails | undefined, lang: 'sw' | 'en'): string => {
-    if (!checkIsKipaimaraEvent(ev)) {
-      return lang === 'en' ? newDefaultEn : newDefaultSw;
-    }
-    const mode = getKipaimaraModeForEvent(ev);
-    if (lang === 'en') {
-      if (mode === 'celebration_only') {
-        return `Hello {name},
-The family of {host_name} thanks God{kipaimara_note} and is delighted to invite you to the Confirmation Celebration of {event_name}.
-
-CELEBRATION DETAILS
-Date: {date}
-Venue: {venue}
-Time: {time}
-Card No: {card_number}
-Card Type: {card_type}
-
-{Link}
-
-Contacts:
-- {contact_1_name}: {contact_1_phone}
-- {contact_2_name}: {contact_2_phone}
-
-You are warmly welcome and God bless you!`;
-      }
-      if (mode === 'separate_dates') {
-        return `Hello {name},
-The family of {host_name} thanks God and is pleased to welcome you to the Confirmation Service & Celebration of {event_name}.
-
-EVENT SCHEDULE
-{ratiba_ibada}
-Celebration Date: {date}
-Celebration Venue: {venue}
-Celebration Time: {time}
-Card No: {card_number}
-Card Type: {card_type}
-
-{Link}
-
-Contacts:
-- {contact_1_name}: {contact_1_phone}
-- {contact_2_name}: {contact_2_phone}
-
-You are warmly welcome and God bless you!`;
-      }
-      return `Hello {name},
-The family of {host_name} thanks God and is pleased to welcome you to the Confirmation Service & Celebration of {event_name}.
-
-EVENT SCHEDULE
-Date: {date}
-{ratiba_ibada}
-Reception Venue: {venue}
-Reception Time: {time}
-Card No: {card_number}
-Card Type: {card_type}
-
-{Link}
-
-Contacts:
-- {contact_1_name}: {contact_1_phone}
-- {contact_2_name}: {contact_2_phone}
-
-You are warmly welcome and God bless you!`;
-    }
-
-    if (mode === 'celebration_only') {
-      return `Habari {name},
-Familia ya {host_name} inamshukuru Mungu{kipaimara_note} na inayo furaha kubwa kukukaribisha katika Sherehe ya Pongezi ya {event_name}.
-
-TAARIFA ZA SHEREHE
-Tarehe: {date}
-Ukumbi: {venue}
-Muda: {time}
-Kadi Na: {card_number}
-Aina ya Kadi: {card_type}
-
-{Link}
-
-Mawasiliano:
-- {contact_1_name}: {contact_1_phone}
-- {contact_2_name}: {contact_2_phone}
-
-Karibu sana na Mungu akubariki!`;
-    }
-    if (mode === 'separate_dates') {
-      return `Habari {name},
-Familia ya {host_name} inamshukuru Mungu na inayo furaha kubwa kukukaribisha kushiriki katika Ibada na Sherehe ya {event_name}.
-
-RATIBA YA MATUKIO
-{ratiba_ibada}
-Tarehe ya Sherehe: {date}
-Ukumbi wa Sherehe: {venue}
-Muda wa Sherehe: {time}
-Kadi Na: {card_number}
-Aina ya Kadi: {card_type}
-
-{Link}
-
-Mawasiliano:
-- {contact_1_name}: {contact_1_phone}
-- {contact_2_name}: {contact_2_phone}
-
-Karibu sana na Mungu akubariki!`;
-    }
-    return `Habari {name},
-Familia ya {host_name} inamshukuru Mungu na inayo furaha kubwa kukukaribisha katika Ibada na Sherehe ya {event_name}.
-
-RATIBA YA TUKIO
-Tarehe: {date}
-{ratiba_ibada}
-Ukumbi wa Sherehe: {venue}
-Muda wa Sherehe: {time}
-Kadi Na: {card_number}
-Aina ya Kadi: {card_type}
-
-{Link}
-
-Mawasiliano:
-- {contact_1_name}: {contact_1_phone}
-- {contact_2_name}: {contact_2_phone}
-
-Karibu sana na Mungu akubariki!`;
-  };
-
-  const isSystemDefaultTemplate = (cleanText: string): boolean => {
-    const builtInDefaults = [
-      newDefaultSw.trim(),
-      newDefaultEn.trim(),
-      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'celebration_only' } }, 'sw').trim(),
-      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'same_day' } }, 'sw').trim(),
-      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'separate_dates' } }, 'sw').trim(),
-      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'celebration_only' } }, 'en').trim(),
-      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'same_day' } }, 'en').trim(),
-      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'separate_dates' } }, 'en').trim(),
-    ];
-    return builtInDefaults.includes(cleanText);
-  };
-
   const upgradeTemplate = (text: string | null | undefined, newText: string, oldTexts: string[]): string => {
     if (!text) return newText;
     const cleanText = text.trim().replace(/\\r\\n/g, '\\n');
     for (const oldText of oldTexts) {
       if (cleanText === oldText.trim().replace(/\\r\\n/g, '\\n')) return newText;
     }
-    if (checkIsKipaimaraEvent(event) && isSystemDefaultTemplate(cleanText)) {
-      return newText;
-    }
     return text;
   };
 
   const [invitationTemplateSw, setInvitationTemplateSw] = useState<string>(() => {
-    const targetDefaultSw = getDefaultInviteForEvent(event, 'sw');
     const fromEvent = event?.smsTemplates?.invitationTemplateSw;
     if (fromEvent) {
-      return upgradeTemplate(fromEvent, targetDefaultSw, [oldDefaultSw, oldDefaultSw2, newDefaultSw]);
+      return upgradeTemplate(fromEvent, newDefaultSw, [oldDefaultSw, oldDefaultSw2]);
     }
     const key = event?.id ? `kadi_message_template_${event.id}_sw_v2` : 'kadi_message_template_sw_v2';
     const saved = safeLocalStorage.getItem(key);
     if (saved) {
-      return upgradeTemplate(saved, targetDefaultSw, [oldDefaultSw, oldDefaultSw2, newDefaultSw]);
+      return upgradeTemplate(saved, newDefaultSw, [oldDefaultSw, oldDefaultSw2]);
     }
-    return targetDefaultSw;
+    return newDefaultSw;
   });
 
   const [invitationTemplateEn, setInvitationTemplateEn] = useState<string>(() => {
-    const targetDefaultEn = getDefaultInviteForEvent(event, 'en');
     const fromEvent = event?.smsTemplates?.invitationTemplateEn;
     if (fromEvent) {
-      return upgradeTemplate(fromEvent, targetDefaultEn, [oldDefaultEn, oldDefaultEn2, newDefaultEn]);
+      return upgradeTemplate(fromEvent, newDefaultEn, [oldDefaultEn, oldDefaultEn2]);
     }
     const key = event?.id ? `kadi_message_template_${event.id}_en_v2` : 'kadi_message_template_en_v2';
     const saved = safeLocalStorage.getItem(key);
     if (saved) {
-      return upgradeTemplate(saved, targetDefaultEn, [oldDefaultEn, oldDefaultEn2, newDefaultEn]);
+      return upgradeTemplate(saved, newDefaultEn, [oldDefaultEn, oldDefaultEn2]);
     }
-    return targetDefaultEn;
+    return newDefaultEn;
   });
 
   const [isTemplateEditorOpen, setIsTemplateEditorOpen] = useState(false);
@@ -533,33 +381,31 @@ Karibu sana na Mungu akubariki!`;
   // Sync state when event.id changes or database config updates
   useEffect(() => {
     if (event?.id) {
-      const targetDefaultSw = getDefaultInviteForEvent(event, 'sw');
       const savedSw = event.smsTemplates?.invitationTemplateSw || safeLocalStorage.getItem(`kadi_message_template_${event.id}_sw`);
       if (savedSw) {
-        setInvitationTemplateSw(upgradeTemplate(savedSw, targetDefaultSw, [oldDefaultSw, oldDefaultSw2, newDefaultSw]));
+        setInvitationTemplateSw(upgradeTemplate(savedSw, newDefaultSw, [oldDefaultSw, oldDefaultSw2]));
       } else {
         const fallbackSw = safeLocalStorage.getItem('kadi_message_template_sw') || safeLocalStorage.getItem('kadi_message_template');
-        if (fallbackSw && !checkIsKipaimaraEvent(event)) {
-          setInvitationTemplateSw(upgradeTemplate(fallbackSw, targetDefaultSw, [oldDefaultSw, oldDefaultSw2]));
+        if (fallbackSw) {
+          setInvitationTemplateSw(upgradeTemplate(fallbackSw, newDefaultSw, [oldDefaultSw, oldDefaultSw2]));
         } else {
-          setInvitationTemplateSw(targetDefaultSw);
+          setInvitationTemplateSw(newDefaultSw);
         }
       }
 
-      const targetDefaultEn = getDefaultInviteForEvent(event, 'en');
       const savedEn = event.smsTemplates?.invitationTemplateEn || safeLocalStorage.getItem(`kadi_message_template_${event.id}_en`);
       if (savedEn) {
-        setInvitationTemplateEn(upgradeTemplate(savedEn, targetDefaultEn, [oldDefaultEn, oldDefaultEn2, newDefaultEn]));
+        setInvitationTemplateEn(upgradeTemplate(savedEn, newDefaultEn, [oldDefaultEn, oldDefaultEn2]));
       } else {
         const fallbackEn = safeLocalStorage.getItem('kadi_message_template_en');
-        if (fallbackEn && !checkIsKipaimaraEvent(event)) {
-          setInvitationTemplateEn(upgradeTemplate(fallbackEn, targetDefaultEn, [oldDefaultEn, oldDefaultEn2]));
+        if (fallbackEn) {
+          setInvitationTemplateEn(upgradeTemplate(fallbackEn, newDefaultEn, [oldDefaultEn, oldDefaultEn2]));
         } else {
-          setInvitationTemplateEn(targetDefaultEn);
+          setInvitationTemplateEn(newDefaultEn);
         }
       }
     }
-  }, [event?.id, event?.smsTemplates, event?.senderId, event?.eventType]);
+  }, [event?.id, event?.smsTemplates]);
 
   const handleSaveTemplate = (overrides?: Partial<{
     meetingVenue: string;
@@ -1118,9 +964,41 @@ Piga / WhatsApp: 0653578184`);
       }
     } else {
       if (language === 'en') {
-        setInvitationTemplateEn(getDefaultInviteForEvent(event, 'en'));
+        setInvitationTemplateEn(`Hello {name},
+The family of {host_name} , are pleased to welcome you to join us for {event_name}.
+
+EVENT DETAILS
+Date: {date}
+Venue: {venue}
+Time: {time}
+Card No: {card_number}
+Card Type: {card_type}
+
+{Link}
+
+Contacts:
+- {contact_1_name}: {contact_1_phone}
+- {contact_2_name}: {contact_2_phone}
+
+You are warmly welcome!`);
       } else {
-        setInvitationTemplateSw(getDefaultInviteForEvent(event, 'sw'));
+        setInvitationTemplateSw(`Habari {name},
+Familia ya {host_name} , inayo furaha kubwa kukukaribisha kushiriki katika {event_name}.
+
+TAARIFA ZA SHEREHE
+Tarehe: {date}
+Ukumbi: {venue}
+Muda: {time}
+Kadi Na: {card_number}
+Aina ya Kadi: {card_type}
+
+{Link}
+
+Mawasiliano:
+- {contact_1_name}: {contact_1_phone}
+- {contact_2_name}: {contact_2_phone}
+
+Karibu sana!`);
       }
     }
   };
@@ -1385,44 +1263,6 @@ Piga / WhatsApp: 0653578184`);
     const resolvedEventName = (event.title || event.name || (isEn ? "Our Event" : "Sherehe yetu")).trim();
     const resolvedHostName = (event.hostName || (isEn ? "Our Family" : "Familia yetu")).trim();
 
-    const kipaimaraMode = getKipaimaraModeForEvent(event);
-    const kipaimaraChurch = (event.smsTemplates?.kipaimaraChurchName || '').trim();
-    const kipaimaraServiceDate = (event.smsTemplates?.kipaimaraServiceDate || '').trim();
-    const kipaimaraServiceTime = (event.smsTemplates?.kipaimaraServiceTime || '').trim();
-    const kipaimaraCandidate = (event.smsTemplates?.kipaimaraCandidateName || resolvedEventName).trim();
-    const mentionPriorService = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
-
-    const formatKipaimaraDate = (d: string) => {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
-        const [y, m, day] = d.split('-');
-        return `${day}.${m}.${y}`;
-      }
-      return d;
-    };
-
-    const kipaimaraNote =
-      kipaimaraMode === 'celebration_only' && mentionPriorService && kipaimaraServiceDate
-        ? (isEn
-            ? ` for the grace of Confirmation (service held on ${formatKipaimaraDate(kipaimaraServiceDate)})`
-            : ` kwa neema ya Kipaimara (ibada iliyofanyika tar ${formatKipaimaraDate(kipaimaraServiceDate)})`)
-        : '';
-
-    let ratibaIbada = '';
-    if (kipaimaraMode === 'same_day' && (kipaimaraChurch || kipaimaraServiceTime)) {
-      ratibaIbada = isEn
-        ? `Church Service: ${kipaimaraChurch || 'At Church'}${kipaimaraServiceTime ? ` (${kipaimaraServiceTime})` : ''}`
-        : `Ibada Kanisani: ${kipaimaraChurch || 'Kanisani'}${kipaimaraServiceTime ? ` (${kipaimaraServiceTime})` : ''}`;
-    } else if (kipaimaraMode === 'separate_dates' && (kipaimaraServiceDate || kipaimaraChurch || kipaimaraServiceTime)) {
-      const formattedSvcDate = kipaimaraServiceDate ? formatKipaimaraDate(kipaimaraServiceDate) : '';
-      ratibaIbada = isEn
-        ? `Church Service: ${[formattedSvcDate, kipaimaraServiceTime, kipaimaraChurch].filter(Boolean).join(' • ')}`
-        : `Ibada Kanisani: ${[formattedSvcDate, kipaimaraServiceTime, kipaimaraChurch].filter(Boolean).join(' • ')}`;
-    }
-
-    if (!ratibaIbada) {
-      text = text.replace(/\n\{ratiba_ibada\}/g, '').replace(/\{ratiba_ibada\}\n/g, '');
-    }
-
     const replacements: { [key: string]: string } = {
       '{mgeni}': g.name,
       '{name}': g.name,
@@ -1574,13 +1414,6 @@ Piga / WhatsApp: 0653578184`);
       '{muda_kikao}': (meetingTime || 'saa 10:00 jioni').trim(),
       '{meetingTime}': (meetingTime || 'saa 10:00 jioni').trim(),
       '{meeting_time}': (meetingTime || 'saa 10:00 jioni').trim(),
-      '{kipaimara_note}': kipaimaraNote,
-      '{ratiba_ibada}': ratibaIbada,
-      '{kanisa}': kipaimaraChurch,
-      '{church}': kipaimaraChurch,
-      '{tarehe_ibada}': kipaimaraServiceDate ? formatKipaimaraDate(kipaimaraServiceDate) : '',
-      '{muda_ibada}': kipaimaraServiceTime,
-      '{mkipaimara}': kipaimaraCandidate,
       '{contact_3_name}': event.contact3Name || "",
       '{contact_3_phone}': event.contact3 || ""
     };
@@ -1777,35 +1610,6 @@ Piga / WhatsApp: 0653578184`);
         const isEn = language === 'en';
         const resolvedEventName = (event.title || event.name || (isEn ? "Our Event" : "Sherehe yetu")).trim();
         const resolvedHostName = (event.hostName || (isEn ? "Our Family" : "Familia yetu")).trim();
-        const kMode = getKipaimaraModeForEvent(event);
-        const kChurch = (event.smsTemplates?.kipaimaraChurchName || '').trim();
-        const kSvcDate = (event.smsTemplates?.kipaimaraServiceDate || '').trim();
-        const kSvcTime = (event.smsTemplates?.kipaimaraServiceTime || '').trim();
-        const kMentionPrior = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
-        const fmtKDate = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('.') : d);
-
-        let metaEventName = resolvedEventName;
-        if (checkIsKipaimaraEvent(event) && messageType === 'invitation') {
-          if (kMode === 'celebration_only') {
-            const base = /^(sherehe\s+ya|celebration)/i.test(resolvedEventName)
-              ? resolvedEventName
-              : (isEn ? `Confirmation Celebration of ${resolvedEventName}` : `Sherehe ya Pongezi ya ${resolvedEventName}`);
-            metaEventName = kMentionPrior && kSvcDate
-              ? `${base} (${isEn ? 'service on' : 'ibada tar'} ${fmtKDate(kSvcDate)})`
-              : base;
-          } else if (kMode === 'same_day' || kMode === 'separate_dates') {
-            metaEventName = /^(ibada|confirmation)/i.test(resolvedEventName)
-              ? resolvedEventName
-              : (isEn ? `Confirmation Service & Celebration of ${resolvedEventName}` : `Ibada na Sherehe ya ${resolvedEventName}`);
-          }
-        }
-
-        const baseVenueStr = event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe"));
-        const metaVenueStr = (checkIsKipaimaraEvent(event) && messageType === 'invitation' && kMode !== 'celebration_only' && (kChurch || kSvcTime || kSvcDate))
-          ? `${baseVenueStr} | ${isEn ? 'Service' : 'Ibada'}: ${[kMode === 'separate_dates' && kSvcDate ? fmtKDate(kSvcDate) : '', kSvcTime, kChurch].filter(Boolean).join(' ')}`
-          : baseVenueStr;
 
         const replacements: { [key: string]: string } = {
           '{mgeni}': target.name,
@@ -1822,16 +1626,16 @@ Piga / WhatsApp: 0653578184`);
           '{{2}}': resolvedHostName,
           '{2}': resolvedHostName,
           '{{host_name}}': resolvedHostName,
-          '{sherehe}': metaEventName,
-          '{event_name}': metaEventName,
-          '{eventName}': metaEventName,
-          '{eventTitle}': metaEventName,
-          '{title}': metaEventName,
-          '{tukio}': metaEventName,
-          '{Tukio}': metaEventName,
-          '{{3}}': metaEventName,
-          '{3}': metaEventName,
-          '{{event_name}}': metaEventName,
+          '{sherehe}': resolvedEventName,
+          '{event_name}': resolvedEventName,
+          '{eventName}': resolvedEventName,
+          '{eventTitle}': resolvedEventName,
+          '{title}': resolvedEventName,
+          '{tukio}': resolvedEventName,
+          '{Tukio}': resolvedEventName,
+          '{{3}}': resolvedEventName,
+          '{3}': resolvedEventName,
+          '{{event_name}}': resolvedEventName,
           '{tarehe}': event.date || "26/11/2026",
           '{date}': event.date || "26/11/2026",
           '{eventDate}': event.date || "26/11/2026",
@@ -1841,12 +1645,24 @@ Piga / WhatsApp: 0653578184`);
           '{muda}': `${event.time || "12:00"} ${formattedPeriod}`,
           '{time}': `${event.time || "12:00"} ${formattedPeriod}`,
           '{eventTime}': `${event.time || "12:00"} ${formattedPeriod}`,
-          '{{5}}': metaVenueStr,
-          '{5}': metaVenueStr,
-          '{{venue}}': metaVenueStr,
-          '{ukumbi}': metaVenueStr,
-          '{venue}': metaVenueStr,
-          '{eventHall}': metaVenueStr,
+          '{{5}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+          '{5}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+          '{{venue}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+          '{ukumbi}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+          '{venue}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+          '{eventHall}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
           '{mahali}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
           '{mahali_ukumbi}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
           '{location}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
@@ -1908,18 +1724,7 @@ Piga / WhatsApp: 0653578184`);
         const regex = /\{\{[0-9]+\}\}|\{\{[a-zA-Z0-9_\-Hh]+\}\}|\{[a-zA-Z0-9_\-Hh]+\}/g;
         const matches = (rawTemplate.match(regex) || []).filter(match => {
           const lower = match.toLowerCase();
-          return (
-            !lower.includes('link') &&
-            !lower.includes('kiungo') &&
-            !lower.includes('url') &&
-            !lower.includes('kipaimara_note') &&
-            !lower.includes('ratiba_ibada') &&
-            lower !== '{kanisa}' &&
-            lower !== '{church}' &&
-            lower !== '{tarehe_ibada}' &&
-            lower !== '{muda_ibada}' &&
-            lower !== '{mkipaimara}'
-          );
+          return !lower.includes('link') && !lower.includes('kiungo') && !lower.includes('url');
         });
         templateParams = matches.map(match => {
           const val = replacements[match];
@@ -2138,35 +1943,6 @@ Piga / WhatsApp: 0653578184`);
       const isEn = language === 'en';
       const resolvedEventName = (event.title || event.name || (isEn ? "Our Event" : "Sherehe yetu")).trim();
       const resolvedHostName = (event.hostName || (isEn ? "Our Family" : "Familia yetu")).trim();
-      const kModeBulk = getKipaimaraModeForEvent(event);
-      const kChurchBulk = (event.smsTemplates?.kipaimaraChurchName || '').trim();
-      const kSvcDateBulk = (event.smsTemplates?.kipaimaraServiceDate || '').trim();
-      const kSvcTimeBulk = (event.smsTemplates?.kipaimaraServiceTime || '').trim();
-      const kMentionPriorBulk = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
-      const fmtKDateBulk = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('.') : d);
-
-      let metaEventNameBulk = resolvedEventName;
-      if (checkIsKipaimaraEvent(event) && messageType === 'invitation') {
-        if (kModeBulk === 'celebration_only') {
-          const base = /^(sherehe\s+ya|celebration)/i.test(resolvedEventName)
-            ? resolvedEventName
-            : (isEn ? `Confirmation Celebration of ${resolvedEventName}` : `Sherehe ya Pongezi ya ${resolvedEventName}`);
-          metaEventNameBulk = kMentionPriorBulk && kSvcDateBulk
-            ? `${base} (${isEn ? 'service on' : 'ibada tar'} ${fmtKDateBulk(kSvcDateBulk)})`
-            : base;
-        } else if (kModeBulk === 'same_day' || kModeBulk === 'separate_dates') {
-          metaEventNameBulk = /^(ibada|confirmation)/i.test(resolvedEventName)
-            ? resolvedEventName
-            : (isEn ? `Confirmation Service & Celebration of ${resolvedEventName}` : `Ibada na Sherehe ya ${resolvedEventName}`);
-        }
-      }
-
-      const baseVenueBulk = event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-        ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-        : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe"));
-      const metaVenueBulk = (checkIsKipaimaraEvent(event) && messageType === 'invitation' && kModeBulk !== 'celebration_only' && (kChurchBulk || kSvcTimeBulk || kSvcDateBulk))
-        ? `${baseVenueBulk} | ${isEn ? 'Service' : 'Ibada'}: ${[kModeBulk === 'separate_dates' && kSvcDateBulk ? fmtKDateBulk(kSvcDateBulk) : '', kSvcTimeBulk, kChurchBulk].filter(Boolean).join(' ')}`
-        : baseVenueBulk;
 
       const replacements: { [key: string]: string } = {
         '{mgeni}': guest.name,
@@ -2183,16 +1959,16 @@ Piga / WhatsApp: 0653578184`);
         '{{2}}': resolvedHostName,
         '{2}': resolvedHostName,
         '{{host_name}}': resolvedHostName,
-        '{sherehe}': metaEventNameBulk,
-        '{event_name}': metaEventNameBulk,
-        '{eventName}': metaEventNameBulk,
-        '{eventTitle}': metaEventNameBulk,
-        '{title}': metaEventNameBulk,
-        '{tukio}': metaEventNameBulk,
-        '{Tukio}': metaEventNameBulk,
-        '{{3}}': metaEventNameBulk,
-        '{3}': metaEventNameBulk,
-        '{{event_name}}': metaEventNameBulk,
+        '{sherehe}': resolvedEventName,
+        '{event_name}': resolvedEventName,
+        '{eventName}': resolvedEventName,
+        '{eventTitle}': resolvedEventName,
+        '{title}': resolvedEventName,
+        '{tukio}': resolvedEventName,
+        '{Tukio}': resolvedEventName,
+        '{{3}}': resolvedEventName,
+        '{3}': resolvedEventName,
+        '{{event_name}}': resolvedEventName,
         '{tarehe}': event.date || "26/11/2026",
         '{date}': event.date || "26/11/2026",
         '{eventDate}': event.date || "26/11/2026",
@@ -2202,12 +1978,24 @@ Piga / WhatsApp: 0653578184`);
         '{muda}': `${event.time || "12:00"} ${formattedPeriod}`,
         '{time}': `${event.time || "12:00"} ${formattedPeriod}`,
         '{eventTime}': `${event.time || "12:00"} ${formattedPeriod}`,
-        '{{5}}': metaVenueBulk,
-        '{5}': metaVenueBulk,
-        '{{venue}}': metaVenueBulk,
-        '{ukumbi}': metaVenueBulk,
-        '{venue}': metaVenueBulk,
-        '{eventHall}': metaVenueBulk,
+        '{{5}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+        '{5}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+        '{{venue}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+        '{ukumbi}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+        '{venue}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+        '{eventHall}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
         '{mahali}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
         '{mahali_ukumbi}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
         '{location}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
@@ -2269,18 +2057,7 @@ Piga / WhatsApp: 0653578184`);
       const regex = /\{\{[0-9]+\}\}|\{\{[a-zA-Z0-9_\-Hh]+\}\}|\{[a-zA-Z0-9_\-Hh]+\}/g;
       const matches = (rawTemplate.match(regex) || []).filter(match => {
         const lower = match.toLowerCase();
-        return (
-          !lower.includes('link') &&
-          !lower.includes('kiungo') &&
-          !lower.includes('url') &&
-          !lower.includes('kipaimara_note') &&
-          !lower.includes('ratiba_ibada') &&
-          lower !== '{kanisa}' &&
-          lower !== '{church}' &&
-          lower !== '{tarehe_ibada}' &&
-          lower !== '{muda_ibada}' &&
-          lower !== '{mkipaimara}'
-        );
+        return !lower.includes('link') && !lower.includes('kiungo') && !lower.includes('url');
       });
       templateParams = matches.map(match => {
         const val = replacements[match];

@@ -1526,18 +1526,14 @@ function getParamsForCount(count: number, guestData: any, eventData: any, fallba
   ];
 
   if (Array.isArray(incomingParams) && incomingParams.length > 0) {
-    const cleanedIncoming = [...incomingParams];
-    if (count === 12 && cleanedIncoming.length > 12 && String(cleanedIncoming[2] || "").trim() === "") {
-      cleanedIncoming.splice(2, 1);
-    }
     for (let i = 0; i < count; i++) {
-      if (i < cleanedIncoming.length) {
-        const val = String(cleanedIncoming[i] || "").trim();
+      if (i < incomingParams.length) {
+        const val = String(incomingParams[i] || "").trim();
         const placeholderRegex = /^\{\{[a-zA-Z0-9_\-Hh]+\}\}|\{[a-zA-Z0-9_\-Hh]+\}$/;
         if ((!val || placeholderRegex.test(val)) && i < standardValues.length) {
           resolvedParams.push(standardValues[i]);
         } else {
-          resolvedParams.push(cleanedIncoming[i]);
+          resolvedParams.push(incomingParams[i]);
         }
       } else if (i < standardValues.length) {
         resolvedParams.push(standardValues[i]);
@@ -3210,16 +3206,7 @@ async function startServer() {
   app.get("/api/state", async (req, res) => {
     try {
       const state = await getStateForClient();
-      const safeState = {
-        ...state,
-        scannerLinks: Array.isArray(state?.scannerLinks)
-          ? state.scannerLinks.map(({ tokenHash, pinHash, ...rest }: any) => ({
-              ...rest,
-              hasPin: !!pinHash
-            }))
-          : []
-      };
-      res.json(safeState);
+      res.json(state);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -3246,7 +3233,7 @@ async function startServer() {
             ...mergedTemplateSettings,
             ...req.body.templateSettings
           };
-          const parentKeys = ['imageUrl', 'textColor', 'fontFamily', 'guestNameX', 'guestNameY', 'guestNameSize', 'guestNameColor', 'qrCodeX', 'qrCodeY', 'qrCodeSize', 'qrCodeColor', 'cardTypeX', 'cardTypeY', 'cardTypeSize', 'cardTypeColor', 'orientation'];
+          const parentKeys = ['imageUrl', 'textColor', 'fontFamily', 'guestNameX', 'guestNameY', 'guestNameSize', 'guestNameColor', 'qrCodeX', 'qrCodeY', 'qrCodeSize', 'qrCodeColor', 'cardTypeX', 'cardTypeY', 'cardTypeSize', 'cardTypeColor'];
           for (const k of parentKeys) {
             delete mergedTemplateSettings[k];
           }
@@ -3261,8 +3248,7 @@ async function startServer() {
       const updated = {
         ...current,
         ...req.body,
-        templateSettings: mergedTemplateSettings,
-        scannerLinks: Array.isArray(current.scannerLinks) ? current.scannerLinks : []
+        templateSettings: mergedTemplateSettings
       };
 
       // Merge eventsList intelligently to prevent stale clients wiping out events
@@ -3315,13 +3301,8 @@ async function startServer() {
             let mergedPhotoUrl = cg.photoUrl;
             let mergedCheckedIn = cg.checkedIn;
             let mergedCheckedInTime = cg.checkedInTime;
-            let mergedCheckedInCount = typeof cg.checkedInCount === 'number' ? cg.checkedInCount : (cg.checkedIn ? getGuestCardCapacity(cg) : 0);
-            let mergedCheckedInTimes = Array.isArray(cg.checkedInTimes) ? cg.checkedInTimes : (cg.checkedInTime ? [String(cg.checkedInTime)] : []);
             let mergedRsvpUpdatedAt = cg.rsvpUpdatedAt;
             let mergedRsvpSeen = cg.rsvpSeen === undefined ? sg.rsvpSeen : cg.rsvpSeen;
-
-            const actionLower = String(req.body.auditLog?.action || req.body.auditLog?.details || '').toLowerCase();
-            const isExplicitReset = actionLower.includes('reset') || actionLower.includes('amefuta') || actionLower.includes('rudisha');
 
             // 1. Keep server RSVP status if the client has 'Bado' / empty but the server has a real RSVP response
             const serverHasRealRsvp = sg.rsvpStatus && sg.rsvpStatus !== "Bado";
@@ -3343,16 +3324,10 @@ async function startServer() {
               mergedRsvpSeen = cg.rsvpSeen;
             }
 
-            // 2. Keep server checked-in progress (count + timestamps) if server is ahead, unless explicitly reset
-            if (!isExplicitReset) {
-              const sgCount = typeof sg.checkedInCount === 'number' ? sg.checkedInCount : (sg.checkedIn ? getGuestCardCapacity(sg) : 0);
-              const sgTimes = Array.isArray(sg.checkedInTimes) ? sg.checkedInTimes : (sg.checkedInTime ? [String(sg.checkedInTime)] : []);
-              if ((sg.checkedIn && !cg.checkedIn) || sgCount > mergedCheckedInCount) {
-                mergedCheckedIn = sg.checkedIn || cg.checkedIn;
-                mergedCheckedInTime = sg.checkedInTime || cg.checkedInTime;
-                mergedCheckedInCount = Math.max(sgCount, mergedCheckedInCount);
-                mergedCheckedInTimes = sgTimes.length >= mergedCheckedInTimes.length ? sgTimes : mergedCheckedInTimes;
-              }
+            // 2. Keep server checked-in status if the server has checkedIn = true but client has it as false / falsy
+            if (sg.checkedIn && !cg.checkedIn) {
+              mergedCheckedIn = true;
+              mergedCheckedInTime = sg.checkedInTime;
             }
 
             // 3. Keep server snapped check-in photos if the client lacks them
@@ -3363,6 +3338,7 @@ async function startServer() {
             let mergedSmsCount = cg.smsCount !== undefined ? cg.smsCount : sg.smsCount;
             let mergedWhatsappCount = cg.whatsappCount !== undefined ? cg.whatsappCount : sg.whatsappCount;
 
+            const isExplicitReset = req.body.auditLog?.action?.toLowerCase().includes('reset') || req.body.auditLog?.action?.toLowerCase().includes('amefuta');
             const isSent = (s: any) => typeof s === 'string' && (s.toLowerCase() === 'imetumia' || s.toLowerCase() === 'sent' || s.toLowerCase() === 'delivered' || s.toLowerCase() === 'imefika' || s.toLowerCase() === 'imesomwa' || s.toLowerCase() === 'read');
 
             let mergedSmsStatus = cg.smsStatus;
@@ -3444,8 +3420,6 @@ async function startServer() {
               rsvpComment: mergedRsvpComment,
               checkedIn: mergedCheckedIn,
               checkedInTime: mergedCheckedInTime,
-              checkedInCount: mergedCheckedInCount,
-              checkedInTimes: mergedCheckedInTimes,
               photoUrl: mergedPhotoUrl,
               rsvpUpdatedAt: mergedRsvpUpdatedAt,
               rsvpSeen: mergedRsvpSeen,
@@ -3945,26 +3919,7 @@ async function startServer() {
             finesSummary = parts.join(', ');
           }
 
-          const shortStartLbl = startMonthStr ? startMonthStr.replace(/^(\w{3})\w+\s+/, '$1 ') : '';
-          const shortEndLbl = endMonthStr ? endMonthStr.replace(/^(\w{3})\w+\s+/, '$1 ') : '';
-          const shortMadeniLines: string[] = [];
-          if (feeDebtVal > 0) {
-            const pLbl = monthsCountVal === 1
-              ? shortStartLbl
-              : (monthsCountVal > 1 && shortStartLbl && shortEndLbl ? `${shortStartLbl} - ${shortEndLbl}, miezi ${monthsCountVal}` : '');
-            shortMadeniLines.push(pLbl ? `- Ada (${pLbl}): TZS ${feeDebtVal.toLocaleString()}` : `- Ada: TZS ${feeDebtVal.toLocaleString()}`);
-          }
-          if (totalFinesVal > 0) {
-            if (lateFeeVal > 0 && otherFinesVal > 0) {
-              shortMadeniLines.push(`- Faini: TZS ${totalFinesVal.toLocaleString()} (Ada ${lateFeeVal.toLocaleString()}, Vikao/Nyingine ${otherFinesVal.toLocaleString()})`);
-            } else {
-              shortMadeniLines.push(`- Faini: TZS ${totalFinesVal.toLocaleString()}`);
-            }
-          }
-          const shortMadeniSummary = shortMadeniLines.length > 0 ? shortMadeniLines.join('\n') : `- Deni: TZS ${totalDebtVal.toLocaleString()}`;
-
           formattedMsg = formattedMsg
-            .replace(/{muhtasari_mfupi_madeni}/g, shortMadeniSummary)
             .replace(/{name}/g, name)
             .replace(/\s*\(\s*{memberNo}\s*\)/gi, '')
             .replace(/{memberNo}/gi, '')
@@ -5048,697 +5003,6 @@ Lema, Nguvu Moja!`;
       });
 
       res.json({ tables: tablesData });
-    } catch (e: any) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // ============================================================================
-  // HARDENED GATE SCANNER & SCOPED RSVP PORTAL ENDPOINTS
-  // ============================================================================
-  const scannerSessions = new Map<string, {
-    linkId: string;
-    eventId: string;
-    label: string;
-    allowRsvp: boolean;
-    allowRsvpEdit: boolean;
-    maskPhones: boolean;
-    expiresAt: number;
-  }>();
-  const pinAttemptTracker = new Map<string, { count: number; lockedUntil: number }>();
-
-  const hashScannerToken = (rawToken: string): string => {
-    return crypto.createHash("sha256").update(String(rawToken || "")).digest("hex");
-  };
-
-  const timingSafeHexEqual = (hexA: string, hexB: string): boolean => {
-    try {
-      const bufA = Buffer.from(String(hexA || ""), "hex");
-      const bufB = Buffer.from(String(hexB || ""), "hex");
-      if (bufA.length === 0 || bufA.length !== bufB.length) return false;
-      return crypto.timingSafeEqual(bufA, bufB);
-    } catch {
-      return false;
-    }
-  };
-
-  const hashScannerPin = (pin: string): string => {
-    const salt = crypto.randomBytes(16).toString("hex");
-    const derived = crypto.scryptSync(String(pin), salt, 64).toString("hex");
-    return `${salt}:${derived}`;
-  };
-
-  const verifyScannerPin = (pin: string, stored: string): boolean => {
-    try {
-      const parts = String(stored || "").split(":");
-      if (parts.length !== 2) return false;
-      const [salt, expectedHex] = parts;
-      const derived = crypto.scryptSync(String(pin), salt, 64);
-      const expected = Buffer.from(expectedHex, "hex");
-      if (derived.length !== expected.length) return false;
-      return crypto.timingSafeEqual(derived, expected);
-    } catch {
-      return false;
-    }
-  };
-
-  const maskPhoneNumber = (phone?: string): string => {
-    const clean = String(phone || "").trim();
-    if (!clean) return "***";
-    if (clean.length <= 6) return "***" + clean.slice(-2);
-    return `${clean.slice(0, 4)}***${clean.slice(-3)}`;
-  };
-
-  const sanitizeScannerEvent = (ev: any) => {
-    if (!ev) return null;
-    return {
-      id: ev.id,
-      name: ev.name,
-      date: ev.date || "",
-      time: ev.time || "",
-      period: ev.period || "Jioni",
-      eventHallName: ev.eventHallName || "",
-      venueLocation: ev.venueLocation || "",
-      eventType: ev.eventType || "",
-      kipaimaraMode: ev.kipaimaraMode || "",
-      churchName: ev.churchName || "",
-      serviceTime: ev.serviceTime || "",
-    };
-  };
-
-  const getGuestCardCapacity = (g: any): number => {
-    const upper = String(g?.cardType || "").toUpperCase();
-    if (upper.includes("DOUBLE") || upper.includes("COUPLE")) {
-      return Math.max(2, Number(g?.maxGuests) || 2);
-    }
-    if (Number(g?.maxGuests) && Number(g.maxGuests) > 1) {
-      return Number(g.maxGuests);
-    }
-    return 1;
-  };
-
-  const getGuestCheckedInCount = (g: any): number => {
-    if (typeof g?.checkedInCount === "number" && g.checkedInCount > 0) {
-      return g.checkedInCount;
-    }
-    return g?.checkedIn ? getGuestCardCapacity(g) : 0;
-  };
-
-  const sanitizeScannerGuest = (g: any, permissions: { allowRsvp: boolean; maskPhones: boolean }) => ({
-    id: g.id,
-    eventId: g.eventId,
-    code: g.code,
-    name: g.name,
-    phone: permissions.maskPhones ? maskPhoneNumber(g.phone) : String(g.phone || ""),
-    cardType: g.cardType || "SINGLE",
-    maxGuests: getGuestCardCapacity(g),
-    checkedIn: !!g.checkedIn,
-    checkedInTime: g.checkedInTime || "",
-    checkedInCount: getGuestCheckedInCount(g),
-    checkedInTimes: Array.isArray(g.checkedInTimes) ? g.checkedInTimes : (g.checkedInTime ? [String(g.checkedInTime)] : []),
-    photoUrl: g.photoUrl || "",
-    tableNumber: g.customFields?.tableNumber || g.tableNumber || "",
-    rsvpStatus: g.rsvpStatus || "Bado",
-    rsvpGuestsCount: g.rsvpGuestsCount || 0,
-    rsvpComment: permissions.allowRsvp ? (g.rsvpComment || "") : "",
-    rsvpUpdatedAt: permissions.allowRsvp ? (g.rsvpUpdatedAt || "") : "",
-    rsvpSeen: permissions.allowRsvp ? g.rsvpSeen !== false : true,
-  });
-
-  const sanitizeLinkForAdmin = (l: any) => ({
-    id: l.id,
-    eventId: l.eventId,
-    label: l.label,
-    allowRsvp: l.allowRsvp !== false,
-    allowRsvpEdit: l.allowRsvpEdit === true,
-    maskPhones: l.maskPhones !== false,
-    revoked: l.revoked === true,
-    expiresAt: l.expiresAt || null,
-    createdAt: l.createdAt || "",
-    lastUsedAt: l.lastUsedAt || null,
-    scanCount: l.scanCount || 0,
-    hasPin: !!l.pinHash,
-  });
-
-  const requireScannerSession = async (req: express.Request, res: express.Response) => {
-    const authHeader = String(req.headers.authorization || "");
-    const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    if (!bearerToken) {
-      res.status(401).json({ error: "Uthibitisho wa kituo unahitajika (Missing session token)." });
-      return null;
-    }
-
-    const session = scannerSessions.get(bearerToken);
-    if (!session || session.expiresAt < Date.now()) {
-      if (session) scannerSessions.delete(bearerToken);
-      res.status(401).json({ error: "Muda wa kikao umekwisha. Tafadhali ingia tena." });
-      return null;
-    }
-
-    const db = await readDBLatest();
-    const links: any[] = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
-    const link = links.find((l) => l && l.id === session.linkId);
-
-    if (!link || link.revoked) {
-      scannerSessions.delete(bearerToken);
-      res.status(403).json({ error: "Link hii imezimwa au kufutwa na Msimamizi." });
-      return null;
-    }
-
-    if (link.expiresAt && new Date(link.expiresAt).getTime() <= Date.now()) {
-      scannerSessions.delete(bearerToken);
-      res.status(403).json({ error: "Muda wa matumizi ya link hii umekwisha." });
-      return null;
-    }
-
-    // Keep session permissions synchronized with latest DB link settings
-    session.allowRsvp = link.allowRsvp !== false;
-    session.allowRsvpEdit = link.allowRsvpEdit === true;
-    session.maskPhones = link.maskPhones !== false;
-
-    return { db, link, session, bearerToken };
-  };
-
-  // Admin: List scanner links for an event
-  app.get("/api/scanner-links/:eventId", async (req, res) => {
-    try {
-      const eventId = String(req.params.eventId || "").trim();
-      if (!eventId) return res.status(400).json({ error: "Missing eventId" });
-      const db = await readDBLatest();
-      const links = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
-      const eventLinks = links
-        .filter((l: any) => l && String(l.eventId) === eventId)
-        .sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
-        .map(sanitizeLinkForAdmin);
-      res.json({ links: eventLinks });
-    } catch (e: any) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // Admin: Create new cryptographically secured scanner + optional RSVP link
-  app.post("/api/scanner-links", async (req, res) => {
-    try {
-      const { eventId, label, allowRsvp, allowRsvpEdit, maskPhones, pin, expiresInHours } = req.body || {};
-      const cleanEventId = String(eventId || "").trim();
-      if (!cleanEventId) {
-        return res.status(400).json({ error: "Tafadhali chagua tukio sahihi." });
-      }
-
-      const db = await readDBLatest();
-      const events = Array.isArray(db.eventsList) ? db.eventsList : [];
-      const evExists = events.some((e: any) => String(e.id) === cleanEventId) || (db.eventDetails && String(db.eventDetails.id) === cleanEventId);
-      if (!evExists) {
-        return res.status(404).json({ error: "Tukio halijapatikana." });
-      }
-
-      const cleanPin = pin !== undefined && pin !== null ? String(pin).trim() : "";
-      if (cleanPin && (cleanPin.length < 4 || cleanPin.length > 16)) {
-        return res.status(400).json({ error: "PIN ya ulinzi lazima iwe na herufi/tarakimu kati ya 4 na 16." });
-      }
-
-      const rawToken = crypto.randomBytes(24).toString("base64url");
-      const tokenHash = hashScannerToken(rawToken);
-      const pinHash = cleanPin ? hashScannerPin(cleanPin) : undefined;
-
-      let expiresAt: string | undefined = undefined;
-      const hoursNum = Number(expiresInHours);
-      if (!isNaN(hoursNum) && hoursNum > 0 && hoursNum <= 24 * 90) {
-        expiresAt = new Date(Date.now() + hoursNum * 3600 * 1000).toISOString();
-      }
-
-      const newLink = {
-        id: `scanlink-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
-        eventId: cleanEventId,
-        label: String(label || "Kituo cha Mlangoni").trim().slice(0, 60),
-        tokenHash,
-        pinHash,
-        allowRsvp: allowRsvp !== false,
-        allowRsvpEdit: allowRsvp !== false && allowRsvpEdit === true,
-        maskPhones: maskPhones !== false,
-        revoked: false,
-        expiresAt,
-        createdAt: new Date().toISOString(),
-        lastUsedAt: undefined,
-        scanCount: 0,
-      };
-
-      const existingLinks = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
-      db.scannerLinks = [newLink, ...existingLinks];
-
-      const clientIp = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "Unknown IP";
-      db.auditLogs = [
-        {
-          id: `log-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
-          timestamp: new Date().toISOString(),
-          user: "Admin",
-          action: "Ametengeneza Link Salama ya Mlangoni",
-          details: `Kituo: ${newLink.label} | RSVP: ${newLink.allowRsvp ? (newLink.allowRsvpEdit ? "Soma & Hariri" : "Soma Tu") : "Hapana"} | PIN: ${newLink.pinHash ? "Ndio" : "Hapana"}`,
-          ipAddress: Array.isArray(clientIp) ? clientIp.join(", ") : String(clientIp),
-        },
-        ...(Array.isArray(db.auditLogs) ? db.auditLogs : []),
-      ].slice(0, 500);
-
-      await writeDB(db);
-      res.json({
-        success: true,
-        link: sanitizeLinkForAdmin(newLink),
-        rawToken,
-      });
-    } catch (e: any) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // Admin: Revoke/restore a scanner link immediately (Kill Switch)
-  app.post("/api/scanner-links/:id/revoke", async (req, res) => {
-    try {
-      const linkId = String(req.params.id || "").trim();
-      const db = await readDBLatest();
-      const links = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
-      const idx = links.findIndex((l: any) => l && l.id === linkId);
-      if (idx === -1) return res.status(404).json({ error: "Link haijapatikana." });
-
-      links[idx] = { ...links[idx], revoked: true };
-      db.scannerLinks = links;
-
-      // Immediately kill active sessions for this link
-      for (const [sessKey, sessVal] of scannerSessions.entries()) {
-        if (sessVal.linkId === linkId) {
-          scannerSessions.delete(sessKey);
-        }
-      }
-
-      const clientIp = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "Unknown IP";
-      db.auditLogs = [
-        {
-          id: `log-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
-          timestamp: new Date().toISOString(),
-          user: "Admin",
-          action: "Amezima Link ya Mlangoni (Revoked)",
-          details: `Kituo: ${links[idx].label}`,
-          ipAddress: Array.isArray(clientIp) ? clientIp.join(", ") : String(clientIp),
-        },
-        ...(Array.isArray(db.auditLogs) ? db.auditLogs : []),
-      ].slice(0, 500);
-
-      await writeDB(db);
-      res.json({ success: true, link: sanitizeLinkForAdmin(links[idx]) });
-    } catch (e: any) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // Admin: Delete a scanner link permanently
-  app.delete("/api/scanner-links/:id", async (req, res) => {
-    try {
-      const linkId = String(req.params.id || "").trim();
-      const db = await readDBLatest();
-      const links = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
-      db.scannerLinks = links.filter((l: any) => l && l.id !== linkId);
-
-      for (const [sessKey, sessVal] of scannerSessions.entries()) {
-        if (sessVal.linkId === linkId) {
-          scannerSessions.delete(sessKey);
-        }
-      }
-
-      await writeDB(db);
-      res.json({ success: true });
-    } catch (e: any) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // Gatekeeper: Scoped Web App Manifest so installing from /?st=<token> launches directly into this portal
-  app.get("/api/scanner-portal/manifest.webmanifest", async (req, res) => {
-    try {
-      const rawToken = String(req.query.st || req.query.scanner_token || "").trim();
-      const safeToken = /^[A-Za-z0-9_-]{8,128}$/.test(rawToken) ? rawToken : "";
-      let eventLabel = "EVENTCARD Gate & RSVP";
-
-      if (safeToken) {
-        const incomingHash = hashScannerToken(safeToken);
-        const db = await readDBLatest();
-        const links: any[] = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
-        const link = links.find((l) => l && l.tokenHash && timingSafeHexEqual(l.tokenHash, incomingHash));
-        if (link && !link.revoked) {
-          const events = Array.isArray(db.eventsList) ? db.eventsList : [];
-          const ev = events.find((e: any) => String(e.id) === String(link.eventId)) ||
-            (db.eventDetails && String(db.eventDetails.id) === String(link.eventId) ? db.eventDetails : null);
-          if (ev?.name) {
-            eventLabel = `GateScan - ${String(ev.name).slice(0, 36)}`;
-          }
-        }
-      }
-
-      const startUrl = safeToken ? `/?st=${encodeURIComponent(safeToken)}` : "/";
-      res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
-      res.setHeader("Cache-Control", "no-store");
-      res.json({
-        id: safeToken ? `/?scanner_portal=${hashScannerToken(safeToken).slice(0, 12)}` : "/scanner-portal",
-        name: eventLabel,
-        short_name: "GateScan",
-        description: "Kituo cha uhakiki wa kadi za wageni mlangoni (QR Scanner) na majibu ya RSVP.",
-        start_url: startUrl,
-        scope: "/",
-        display: "standalone",
-        orientation: "portrait",
-        theme_color: "#0b1328",
-        background_color: "#020617",
-        icons: [
-          {
-            src: "/pwa-192x192.png",
-            sizes: "192x192",
-            type: "image/png",
-            purpose: "any",
-          },
-          {
-            src: "/pwa-512x512.png",
-            sizes: "512x512",
-            type: "image/png",
-            purpose: "any",
-          },
-          {
-            src: "/pwa-maskable-512x512.png",
-            sizes: "512x512",
-            type: "image/png",
-            purpose: "maskable",
-          },
-        ],
-      });
-    } catch (e: any) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // Gatekeeper: Authenticate scoped portal token + optional Gate PIN
-  app.post("/api/scanner-portal/auth", async (req, res) => {
-    try {
-      const { token, pin } = req.body || {};
-      const cleanToken = String(token || "").trim();
-      if (!cleanToken) {
-        return res.status(400).json({ error: "Kiungo hakina token ya uthibitisho." });
-      }
-
-      const incomingHash = hashScannerToken(cleanToken);
-      const db = await readDBLatest();
-      const links: any[] = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
-      const link = links.find((l) => l && l.tokenHash && timingSafeHexEqual(l.tokenHash, incomingHash));
-
-      if (!link) {
-        return res.status(401).json({ error: "Kiungo hiki si sahihi au kimefutwa." });
-      }
-      if (link.revoked) {
-        return res.status(403).json({ error: "Kiungo hiki kimezimwa na Msimamizi." });
-      }
-      if (link.expiresAt && new Date(link.expiresAt).getTime() <= Date.now()) {
-        return res.status(403).json({ error: "Muda wa matumizi ya kiungo hiki umekwisha." });
-      }
-
-      const events = Array.isArray(db.eventsList) ? db.eventsList : [];
-      const targetEvent = events.find((e: any) => String(e.id) === String(link.eventId)) ||
-        (db.eventDetails && String(db.eventDetails.id) === String(link.eventId) ? db.eventDetails : null);
-
-      if (!targetEvent) {
-        return res.status(404).json({ error: "Sherehe ya kiungo hiki haikupatikana." });
-      }
-
-      const clientIp = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown");
-      const rateKey = `${clientIp}:${incomingHash.slice(0, 12)}`;
-
-      if (link.pinHash) {
-        const cleanPin = pin !== undefined && pin !== null ? String(pin).trim() : "";
-        const tracker = pinAttemptTracker.get(rateKey);
-        if (tracker && tracker.lockedUntil > Date.now()) {
-          const minsLeft = Math.ceil((tracker.lockedUntil - Date.now()) / 60000);
-          return res.status(429).json({
-            requiresPin: true,
-            locked: true,
-            error: `Umejaribu PIN kimakosa mara nyingi. Jaribu tena baada ya dakika ${minsLeft}.`,
-          });
-        }
-
-        if (!cleanPin) {
-          return res.json({
-            authenticated: false,
-            requiresPin: true,
-            eventName: targetEvent.name,
-            label: link.label,
-            allowRsvp: link.allowRsvp !== false,
-          });
-        }
-
-        if (!verifyScannerPin(cleanPin, link.pinHash)) {
-          const prevCount = (tracker && tracker.lockedUntil <= Date.now()) ? tracker.count : 0;
-          const nextCount = prevCount + 1;
-          const lockedUntil = nextCount >= 5 ? Date.now() + 5 * 60 * 1000 : 0;
-          pinAttemptTracker.set(rateKey, { count: nextCount, lockedUntil });
-          return res.status(401).json({
-            requiresPin: true,
-            error: nextCount >= 5
-              ? "PIN si sahihi. Kituo kimefungwa kwa dakika 5 kwa usalama."
-              : `PIN si sahihi. Zimebaki nafasi ${Math.max(1, 5 - nextCount)}.`,
-          });
-        }
-        pinAttemptTracker.delete(rateKey);
-      }
-
-      const sessionToken = crypto.randomBytes(32).toString("base64url");
-      const defaultExpiry = Date.now() + 12 * 3600 * 1000;
-      const linkExpiry = link.expiresAt ? new Date(link.expiresAt).getTime() : defaultExpiry;
-      const sessionExpiresAt = Math.min(defaultExpiry, linkExpiry);
-
-      const permissions = {
-        label: link.label,
-        allowRsvp: link.allowRsvp !== false,
-        allowRsvpEdit: link.allowRsvp !== false && link.allowRsvpEdit === true,
-        maskPhones: link.maskPhones !== false,
-      };
-
-      scannerSessions.set(sessionToken, {
-        linkId: link.id,
-        eventId: String(link.eventId),
-        ...permissions,
-        expiresAt: sessionExpiresAt,
-      });
-
-      link.lastUsedAt = new Date().toISOString();
-      await writeDB(db);
-
-      const allGuests = Array.isArray(db.guests) ? db.guests : [];
-      const scopedGuests = allGuests
-        .filter((g: any) => String(g.eventId) === String(link.eventId))
-        .map((g: any) => sanitizeScannerGuest(g, permissions));
-
-      res.json({
-        authenticated: true,
-        requiresPin: false,
-        sessionToken,
-        event: sanitizeScannerEvent(targetEvent),
-        permissions,
-        guests: scopedGuests,
-      });
-    } catch (e: any) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // Gatekeeper: Fetch scoped event + masked guest list + RSVP data
-  app.get("/api/scanner-portal/data", async (req, res) => {
-    try {
-      const auth = await requireScannerSession(req, res);
-      if (!auth) return;
-      const { db, session } = auth;
-
-      const events = Array.isArray(db.eventsList) ? db.eventsList : [];
-      const targetEvent = events.find((e: any) => String(e.id) === session.eventId) ||
-        (db.eventDetails && String(db.eventDetails.id) === session.eventId ? db.eventDetails : null);
-      if (!targetEvent) {
-        return res.status(404).json({ error: "Tukio halijapatikana." });
-      }
-
-      const permissions = {
-        label: session.label,
-        allowRsvp: session.allowRsvp,
-        allowRsvpEdit: session.allowRsvpEdit,
-        maskPhones: session.maskPhones,
-      };
-
-      const allGuests = Array.isArray(db.guests) ? db.guests : [];
-      const scopedGuests = allGuests
-        .filter((g: any) => String(g.eventId) === session.eventId)
-        .map((g: any) => sanitizeScannerGuest(g, permissions));
-
-      res.json({
-        event: sanitizeScannerEvent(targetEvent),
-        permissions,
-        guests: scopedGuests,
-      });
-    } catch (e: any) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // Gatekeeper: Scoped guest check-in / photo verification
-  app.post("/api/scanner-portal/check-in", async (req, res) => {
-    try {
-      const auth = await requireScannerSession(req, res);
-      if (!auth) return;
-      const { db, link, session } = auth;
-
-      const { guestId, code, photoUrl, checkedInTime, admitCount } = req.body || {};
-      const searchId = String(guestId || "").trim();
-      const searchCode = String(code || "").trim().toLowerCase();
-      if (!searchId && !searchCode) {
-        return res.status(400).json({ error: "Mgeni hajatambulika." });
-      }
-
-      const guests = Array.isArray(db.guests) ? db.guests : [];
-      const idx = guests.findIndex((g: any) => {
-        if (String(g.eventId) !== session.eventId) return false;
-        if (searchId && String(g.id) === searchId) return true;
-        if (searchCode && String(g.code || "").trim().toLowerCase() === searchCode) return true;
-        return false;
-      });
-
-      if (idx === -1) {
-        return res.status(404).json({ error: "Mgeni huyu hayupo kwenye orodha ya sherehe hii." });
-      }
-
-      const target = { ...guests[idx] };
-      const nowTime = checkedInTime ? String(checkedInTime).slice(0, 40) : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      let checkInDetailSuffix = "";
-
-      if (photoUrl !== undefined) {
-        if (photoUrl === "") {
-          target.photoUrl = "";
-        } else if (typeof photoUrl === "string" && photoUrl.startsWith("data:image/") && photoUrl.length < 2_500_000) {
-          target.photoUrl = photoUrl;
-        } else {
-          return res.status(400).json({ error: "Muundo wa picha si sahihi." });
-        }
-      } else {
-        const maxCap = getGuestCardCapacity(target);
-        const prevCount = getGuestCheckedInCount(target);
-        if (prevCount >= maxCap) {
-          return res.status(409).json({
-            error: `Kadi hii tayari imekamilika (${prevCount}/${maxCap} wameshaingia).`,
-            alreadyFull: true,
-            guest: sanitizeScannerGuest(target, session),
-          });
-        }
-
-        const requestedAdd = Number(admitCount);
-        const addCount = (!isNaN(requestedAdd) && requestedAdd >= 1)
-          ? Math.min(maxCap - prevCount, Math.round(requestedAdd))
-          : 1;
-        const nextCount = prevCount + addCount;
-        const prevTimes = Array.isArray(target.checkedInTimes)
-          ? target.checkedInTimes.map((t: any) => String(t))
-          : (target.checkedInTime ? [String(target.checkedInTime)] : []);
-
-        target.checkedIn = true;
-        target.checkedInCount = nextCount;
-        target.checkedInTimes = [...prevTimes, nowTime];
-        if (!target.checkedInTime) {
-          target.checkedInTime = nowTime;
-        }
-        link.scanCount = (link.scanCount || 0) + 1;
-        checkInDetailSuffix = ` [${nextCount}/${maxCap}]`;
-      }
-      link.lastUsedAt = new Date().toISOString();
-
-      guests[idx] = target;
-      db.guests = guests;
-
-      const clientIp = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "Unknown IP";
-      db.auditLogs = [
-        {
-          id: `log-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
-          timestamp: new Date().toISOString(),
-          user: `Mlangoni (${session.label})`,
-          action: photoUrl !== undefined ? "Picha ya Mgeni Mlangoni" : "Uhakiki wa Mgeni Mlangoni (Check-in)",
-          details: `${target.name} (${target.code})${checkInDetailSuffix}`,
-          ipAddress: Array.isArray(clientIp) ? clientIp.join(", ") : String(clientIp),
-        },
-        ...(Array.isArray(db.auditLogs) ? db.auditLogs : []),
-      ].slice(0, 500);
-
-      await writeDB(db);
-
-      res.json({
-        success: true,
-        guest: sanitizeScannerGuest(target, session),
-      });
-    } catch (e: any) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // Gatekeeper: Scoped RSVP update (strictly requires allowRsvp && allowRsvpEdit)
-  app.post("/api/scanner-portal/rsvp", async (req, res) => {
-    try {
-      const auth = await requireScannerSession(req, res);
-      if (!auth) return;
-      const { db, session } = auth;
-
-      if (!session.allowRsvp || !session.allowRsvpEdit) {
-        return res.status(403).json({ error: "Kiungo hiki hakina ruhusa ya kubadilisha majibu ya RSVP." });
-      }
-
-      const { guestId, rsvpStatus: rawStatus, rsvpGuestsCount, rsvpComment } = req.body || {};
-      const cleanGuestId = String(guestId || "").trim();
-      if (!cleanGuestId) {
-        return res.status(400).json({ error: "Missing guestId" });
-      }
-
-      const guests = Array.isArray(db.guests) ? db.guests : [];
-      const idx = guests.findIndex((g: any) => String(g.id) === cleanGuestId && String(g.eventId) === session.eventId);
-      if (idx === -1) {
-        return res.status(404).json({ error: "Mgeni hayupo kwenye sherehe hii." });
-      }
-
-      const matchedBefore = { ...guests[idx] };
-      const normalizedStatus = normalizeRsvpStatusServer(rawStatus);
-      const defaultPax = (matchedBefore.cardType === "DOUBLE" || matchedBefore.cardType === "COUPLE") ? 2 : 1;
-      const parsedCount = Number(rsvpGuestsCount);
-      const clampedCount = isNaN(parsedCount) ? defaultPax : Math.max(0, Math.min(20, Math.round(parsedCount)));
-      const finalCount = normalizedStatus === "Hatahudhuria" || normalizedStatus === "Bado"
-        ? 0
-        : Math.max(1, clampedCount || defaultPax);
-
-      const updatedGuest = {
-        ...matchedBefore,
-        rsvpStatus: normalizedStatus,
-        rsvpGuestsCount: finalCount,
-        rsvpComment: rsvpComment !== undefined ? String(rsvpComment).slice(0, 500) : (matchedBefore.rsvpComment || ""),
-        rsvpUpdatedAt: new Date().toISOString(),
-        rsvpSeen: false,
-      };
-
-      guests[idx] = updatedGuest;
-      db.guests = guests;
-
-      const clientIp = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "Unknown IP";
-      db.auditLogs = [
-        {
-          id: `log-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
-          timestamp: new Date().toISOString(),
-          user: `Mlangoni (${session.label})`,
-          action: "Amesasisha RSVP Mlangoni",
-          details: `${updatedGuest.name} -> ${normalizedStatus} (${finalCount} watu)`,
-          ipAddress: Array.isArray(clientIp) ? clientIp.join(", ") : String(clientIp),
-        },
-        ...(Array.isArray(db.auditLogs) ? db.auditLogs : []),
-      ].slice(0, 500);
-
-      await writeDB(db);
-
-      res.json({
-        success: true,
-        guest: sanitizeScannerGuest(updatedGuest, session),
-      });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }

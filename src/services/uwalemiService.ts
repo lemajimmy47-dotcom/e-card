@@ -1062,13 +1062,16 @@ ${closingSection}`;
 
 export const UWALEMI_THREE_MONTHS_ALERT_TEMPLATE = `Habari {name},
 
-UWALEMI inakukumbusha kulipa deni lako:
-{muhtasari_mfupi_madeni}
-- JUMLA: {totalDebt}
+Uongozi wa UWALEMI unakutaarifu kuwa {maelezo_ya_madeni}, hivyo jumla ya kiasi chote unachodaiwa ni TZS {totalDebt}.
 
-Kesho tarehe 1 faini itatozwa kwa wenye deni zaidi ya miezi 3 na kuongezeka kwa wenye faini za nyuma. Lipa leo kuepuka faini na hatua za kikatiba.
+ANGALIZO MUHIMU: Kesho tarehe 1 faini itatozwa kwa wanachama wote wanaodaiwa ada zaidi ya miezi mitatu, na kwa wale wenye madeni ya faini ya nyuma ya kuchelewesha ada, faini zao zitaongezeka.
 
-Lipa: M Koba au 0758 219 298 Eva O Lema
+Tafadhali fanya malipo yako mapema leo kuepuka faini za ucheleweshaji na hatua za kikatiba za kuwa nje ya umoja (kusimamishwa uanachama) kwa mujibu wa Katiba ya UWALEMI.
+
+Lipa kupitia: M Koba au 0758 219 298 Eva O Lema
+
+Uongozi wa UWALEMI 
+
 Lema, Nguvu Moja!`;
 
 export const UWALEMI_DEFAULT_DEBT_REMINDER_TEMPLATE = `Habari {name}, kikundi cha UWALEMI kinakukumbusha kulipa ada na madeni yako ya nyuma:
@@ -1167,35 +1170,7 @@ export function formatPersonalizedUwalemiSms(
     summaryMadeniAlert = `unadaiwa jumla ya ${formattedTotalDebt}`;
   }
 
-  const shortStartMonth = debtInfo.breakdown && debtInfo.breakdown.length > 0
-    ? debtInfo.breakdown[0].monthName
-    : (debtInfo.unpaidMonthsList && debtInfo.unpaidMonthsList.length > 0
-        ? debtInfo.unpaidMonthsList[0]
-        : (debtInfo.startMonthName || 'Mwezi huu'));
-  const shortEndMonth = debtInfo.breakdown && debtInfo.breakdown.length > 0
-    ? debtInfo.breakdown[debtInfo.breakdown.length - 1].monthName
-    : (debtInfo.unpaidMonthsList && debtInfo.unpaidMonthsList.length > 0
-        ? debtInfo.unpaidMonthsList[debtInfo.unpaidMonthsList.length - 1]
-        : (debtInfo.endMonthName || shortStartMonth));
-
-  const shortMadeniLines: string[] = [];
-  if (debtInfo.feeDebt > 0) {
-    const periodLabel = debtInfo.unpaidCount === 1
-      ? shortStartMonth
-      : (debtInfo.unpaidCount > 1 ? `${shortStartMonth} - ${shortEndMonth}, miezi ${debtInfo.unpaidCount}` : '');
-    shortMadeniLines.push(periodLabel ? `- Ada (${periodLabel}): ${formattedFeeDebt}` : `- Ada: ${formattedFeeDebt}`);
-  }
-  if (debtInfo.totalFinesDebt > 0) {
-    if (debtInfo.lateFeePenalty > 0 && debtInfo.otherFinesDebt > 0) {
-      shortMadeniLines.push(`- Faini: ${formattedTotalFines} (Ada ${debtInfo.lateFeePenalty.toLocaleString()}, Vikao/Nyingine ${debtInfo.otherFinesDebt.toLocaleString()})`);
-    } else {
-      shortMadeniLines.push(`- Faini: ${formattedTotalFines}`);
-    }
-  }
-  const shortMadeniSummary = shortMadeniLines.length > 0 ? shortMadeniLines.join('\n') : `- Deni: ${formattedTotalDebt}`;
-
   let res = template
-    .replace(/{muhtasari_mfupi_madeni}/g, shortMadeniSummary)
     .replace(/{maelezo_ya_madeni}/g, summaryMadeniAlert)
     .replace(/{mchanganuo_mfupi}/g, summaryMadeniAlert)
     .replace(/unadaiwa ada ya jumla ya TZS {feeDebt} \({unpaidMonthsCount} miezi: {unpaidMonths}\) pamoja na faini ya TZS {faini}/gi, summaryMadeniAlert)

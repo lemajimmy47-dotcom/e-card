@@ -10,25 +10,9 @@ interface RSVPResponsesProps {
   guests: Guest[];
   onUpdateGuests: (guests: Guest[]) => void;
   onNext: () => void;
-  isScannerPortal?: boolean;
-  allowRsvpEdit?: boolean;
-  onScannerRsvpUpdate?: (
-    guestId: string,
-    newStatus: 'Atahudhuria' | 'Hatahudhuria' | 'Labda' | 'Bado',
-    count: number,
-    comment?: string
-  ) => Promise<void>;
 }
 
-export default function RSVPResponses({
-  event,
-  guests,
-  onUpdateGuests,
-  onNext,
-  isScannerPortal = false,
-  allowRsvpEdit = true,
-  onScannerRsvpUpdate,
-}: RSVPResponsesProps) {
+export default function RSVPResponses({ event, guests, onUpdateGuests, onNext }: RSVPResponsesProps) {
   const { language } = useLanguage();
   const isEn = language === 'en';
   const [selectedSimGuestId, setSelectedSimGuestId] = useState('');
@@ -52,7 +36,6 @@ export default function RSVPResponses({
   const [alertPhoneSavedMsg, setAlertPhoneSavedMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isScannerPortal) return;
     fetch('/api/admin-alert-phone')
       .then(r => r.json())
       .then(d => {
@@ -62,7 +45,7 @@ export default function RSVPResponses({
         }
       })
       .catch(() => {});
-  }, [isScannerPortal]);
+  }, []);
 
   const handleSaveAlertPhone = async () => {
     setIsSavingAlertPhone(true);
@@ -122,9 +105,8 @@ export default function RSVPResponses({
   const [filterRsvpStatus, setFilterRsvpStatus] = useState<string>('ALL');
   const [filterCardType, setFilterCardType] = useState<string>('ALL');
 
-  // Real-time background sync with server so WhatsApp and Web RSVPs appear live (Admin mode only)
+  // Real-time background sync with server so WhatsApp and Web RSVPs appear live
   useEffect(() => {
-    if (isScannerPortal) return;
     const syncInterval = setInterval(() => {
       fetch('/api/state')
         .then(r => r.json())
@@ -148,7 +130,7 @@ export default function RSVPResponses({
     }, 4000);
 
     return () => clearInterval(syncInterval);
-  }, [guests, onUpdateGuests, isScannerPortal]);
+  }, [guests, onUpdateGuests]);
 
   // Computations with rock-solid normalization
   const totalGuests = guests.length;
@@ -188,9 +170,8 @@ export default function RSVPResponses({
   const countAttending = countAttendingPax;
   const unseenCount = guests.filter(g => normalizeRsvpStatus(g.rsvpStatus) !== 'Bado' && !g.rsvpSeen).length;
 
-  // Automatically mark all as seen when page opens (Admin mode only)
+  // Automatically mark all as seen when page opens
   React.useEffect(() => {
-    if (isScannerPortal) return;
     const hasUnseen = guests.some(g => normalizeRsvpStatus(g.rsvpStatus) !== 'Bado' && !g.rsvpSeen);
     if (hasUnseen) {
       const updated = guests.map(g => 
@@ -261,15 +242,6 @@ export default function RSVPResponses({
   const handleQuickStatusChange = (guestId: string, newStatus: 'Atahudhuria' | 'Hatahudhuria' | 'Labda' | 'Bado') => {
     const nowIso = new Date().toISOString();
     const targetGuest = guests.find(g => g.id === guestId);
-    const defaultCount = targetGuest ? (targetGuest.rsvpGuestsCount || (targetGuest.cardType === 'DOUBLE' || targetGuest.cardType === 'COUPLE' ? 2 : 1)) : 1;
-
-    if (isScannerPortal) {
-      if (!allowRsvpEdit || !onScannerRsvpUpdate) return;
-      const count = newStatus === 'Atahudhuria' || newStatus === 'Labda' ? Math.max(1, defaultCount) : 0;
-      onScannerRsvpUpdate(guestId, newStatus, count, targetGuest?.rsvpComment);
-      return;
-    }
-
     const updated = guests.map(g => {
       if (g.id === guestId) {
         const count = g.rsvpGuestsCount || (g.cardType === 'DOUBLE' || g.cardType === 'COUPLE' ? 2 : 1);
@@ -396,7 +368,7 @@ export default function RSVPResponses({
           <p className="text-slate-350 mt-0.5">{isEn ? 'View statistics, number of attending guests, and congratulatory messages.' : 'Angalia takwimu, idadi ya wageni wanaokuja, na ujumbe wa pongezi walioandika wageni.'}</p>
         </div>
 
-        {!isScannerPortal && unseenCount > 0 && (
+        {unseenCount > 0 && (
           <button
             onClick={handleMarkAllSeen}
             className="self-start sm:self-auto px-4 py-2 bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 hover:text-white border border-blue-500/30 rounded-xl font-bold text-[11px] transition-all flex items-center gap-2 shadow-sm cursor-pointer"
@@ -407,8 +379,7 @@ export default function RSVPResponses({
         )}
       </div>
 
-      {/* WHATSAPP AUTOMATED INSTANT ALERTS STATUS BANNER (Admin only — hidden in Scanner Portal for privacy) */}
-      {!isScannerPortal && (
+      {/* WHATSAPP AUTOMATED INSTANT ALERTS STATUS BANNER */}
       <div className="bg-gradient-to-r from-emerald-950/40 via-blue-950/20 to-slate-900/40 border border-emerald-500/30 rounded-2xl p-4 flex flex-col gap-3 shadow-lg">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -527,9 +498,8 @@ export default function RSVPResponses({
           </motion.div>
         )}
       </div>
-      )}
 
-      {!isScannerPortal && whatsAppTestFeedback && (
+      {whatsAppTestFeedback && (
         <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-2.5 ${
           whatsAppTestFeedback.success 
             ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' 
@@ -688,8 +658,8 @@ export default function RSVPResponses({
       {/* Main Multi-Filter and Directory Layout */}
       <div className="flex flex-col md:flex-row gap-6">
         
-        {/* Dedicated Search and Filter Sidebar (Hidden on mobile in Scanner Portal to avoid duplicate search boxes) */}
-        <div className={`${isScannerPortal ? 'hidden md:block' : 'block'} w-full md:w-64 bg-white/5 border border-white/10 rounded-2xl p-5 space-y-5 shrink-0 h-fit`} id="rsvp-filter-sidebar">
+        {/* Dedicated Search and Filter Sidebar */}
+        <div className="w-full md:w-64 bg-white/5 border border-white/10 rounded-2xl p-5 space-y-5 shrink-0 h-fit" id="rsvp-filter-sidebar">
           <div>
             <h3 className="font-bold text-white text-xs tracking-tight flex items-center gap-1.5 uppercase font-sans">
               <svg className="w-4 h-4 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -781,7 +751,7 @@ export default function RSVPResponses({
         </div>
 
         {/* Column 2: Main RSVP Records Table & Search Toolbar */}
-        <div className="flex-1 min-w-0 w-full space-y-3 h-fit self-start">
+        <div className="flex-1 space-y-3 h-fit self-start">
           {/* Quick Search Toolbar above Table */}
           <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="relative w-full sm:w-80">
@@ -833,80 +803,9 @@ export default function RSVPResponses({
             </div>
           </div>
 
-          {/* Main RSVP Records Table & Mobile Card List */}
+          {/* Main RSVP Records Table */}
           <div className="border border-white/10 rounded-2xl overflow-hidden bg-white/5 text-xs">
-          {/* Mobile RSVP Card View (Zero Horizontal Scroll) */}
-          <div className="md:hidden divide-y divide-white/10">
-            {sortedGuests.length === 0 ? (
-              <div className="text-center py-10 px-4 text-slate-400 font-sans">
-                {isEn ? 'No guests found for RSVP tracking.' : 'Hakuna wageni waliopatikana kwa ajili ya kufuatilia RSVP.'}
-              </div>
-            ) : (
-              sortedGuests.map((g) => (
-                <div key={g.id} className="p-4 space-y-2.5 hover:bg-white/5 transition">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-bold text-white text-xs truncate">{g.name}</p>
-                      <p className="text-[10.5px] font-mono text-slate-400 mt-0.5">{g.phone}</p>
-                    </div>
-                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${
-                      g.cardType === 'DOUBLE' ? 'bg-blue-500/10 text-blue-400 border-blue-500/20' :
-                      g.cardType === 'SINGLE' ? 'bg-purple-500/10 text-purple-400 border-purple-500/20' :
-                      (g.cardType === 'WAKWE' || g.cardType === 'UNCLASSIFIED') ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' :
-                      'bg-slate-500/10 text-slate-400 border-slate-500/20'
-                    }`}>
-                      {g.cardType === 'UNCLASSIFIED' ? 'WAKWE' : (g.cardType || 'WAKWE')}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    {isScannerPortal && !allowRsvpEdit ? (
-                      <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                        g.rsvpStatus === 'Atahudhuria' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
-                        g.rsvpStatus === 'Hatahudhuria' ? 'bg-red-500/10 text-rose-350 border-red-500/30' :
-                        g.rsvpStatus === 'Labda' ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' :
-                        'bg-white/5 text-slate-400 border-white/10'
-                      }`}>
-                        {g.rsvpStatus === 'Atahudhuria' ? '🟢 Atahudhuria' :
-                         g.rsvpStatus === 'Hatahudhuria' ? '🔴 Hatahudhuria' :
-                         g.rsvpStatus === 'Labda' ? '🟡 Labda' : '⚪ Bado Jibu'}
-                      </span>
-                    ) : (
-                      <select
-                        value={g.rsvpStatus || 'Bado'}
-                        onChange={(e) => handleQuickStatusChange(g.id, e.target.value as any)}
-                        className={`px-2.5 py-1.5 rounded-xl text-[10px] font-bold border cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-400 ${
-                          g.rsvpStatus === 'Atahudhuria' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
-                          g.rsvpStatus === 'Hatahudhuria' ? 'bg-red-500/10 text-rose-350 border-red-500/30' :
-                          g.rsvpStatus === 'Labda' ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' :
-                          'bg-white/5 text-slate-400 border-white/10'
-                        }`}
-                      >
-                        <option value="Atahudhuria" className="bg-[#0c1427] text-emerald-400 font-bold">🟢 Atahudhuria</option>
-                        <option value="Hatahudhuria" className="bg-[#0c1427] text-rose-400 font-bold">🔴 Hatahudhuria</option>
-                        <option value="Labda" className="bg-[#0c1427] text-amber-400 font-bold">🟡 Labda</option>
-                        <option value="Bado" className="bg-[#0c1427] text-slate-400 font-bold">⚪ Bado Jibu</option>
-                      </select>
-                    )}
-
-                    <div className="flex items-center gap-2 text-[10px] font-mono text-slate-300">
-                      <span className="bg-white/5 border border-white/10 px-2 py-0.5 rounded-lg">
-                        {isEn ? 'Pax:' : 'Watu:'} <strong>{g.rsvpGuestsCount || (g.cardType === 'DOUBLE' || g.cardType === 'COUPLE' ? 2 : 1)}</strong> / {g.maxGuests || (g.cardType === 'DOUBLE' ? 2 : (g.cardType === 'WAKWE' ? 2 : 1))}
-                      </span>
-                    </div>
-                  </div>
-
-                  {g.rsvpComment && (
-                    <p className="text-[10.5px] italic text-slate-300 bg-[#050b18]/50 border border-white/5 rounded-xl px-3 py-2">
-                      "{g.rsvpComment}"
-                    </p>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-
-          <div className="hidden md:block overflow-x-auto">
+          <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-white/5 border-b border-white/10 text-slate-400 font-mono font-bold uppercase text-[9px] tracking-wider">
@@ -941,7 +840,7 @@ export default function RSVPResponses({
                 </th>
                 <th className="px-5 py-3 text-center whitespace-nowrap">{isEn ? 'Attending Count' : 'Wageni wanaokuja'}</th>
                 <th className="px-5 py-3">{isEn ? 'Comments' : 'Kumbukumbu / Maoni ya pongezi'}</th>
-                {!isScannerPortal && <th className="px-5 py-3 text-right">{isEn ? 'Tools' : 'Zana / Hali'}</th>}
+                <th className="px-5 py-3 text-right">{isEn ? 'Tools' : 'Zana / Hali'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 text-white">
@@ -986,34 +885,21 @@ export default function RSVPResponses({
 
                     {/* Status Badge & Quick Change */}
                     <td className="px-5 py-3 text-center">
-                      {isScannerPortal && !allowRsvpEdit ? (
-                        <span className={`inline-block px-2.5 py-1 rounded-full text-[9.5px] font-bold border ${
+                      <select
+                        value={g.rsvpStatus || 'Bado'}
+                        onChange={(e) => handleQuickStatusChange(g.id, e.target.value as any)}
+                        className={`px-2.5 py-1 rounded-full text-[9.5px] font-bold border cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-400 ${
                           g.rsvpStatus === 'Atahudhuria' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
                           g.rsvpStatus === 'Hatahudhuria' ? 'bg-red-500/10 text-rose-350 border-red-500/30' :
                           g.rsvpStatus === 'Labda' ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' :
                           'bg-white/5 text-slate-400 border-white/10'
-                        }`}>
-                          {g.rsvpStatus === 'Atahudhuria' ? '🟢 Atahudhuria' :
-                           g.rsvpStatus === 'Hatahudhuria' ? '🔴 Hatahudhuria' :
-                           g.rsvpStatus === 'Labda' ? '🟡 Labda' : '⚪ Bado Jibu'}
-                        </span>
-                      ) : (
-                        <select
-                          value={g.rsvpStatus || 'Bado'}
-                          onChange={(e) => handleQuickStatusChange(g.id, e.target.value as any)}
-                          className={`px-2.5 py-1 rounded-full text-[9.5px] font-bold border cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-400 ${
-                            g.rsvpStatus === 'Atahudhuria' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
-                            g.rsvpStatus === 'Hatahudhuria' ? 'bg-red-500/10 text-rose-350 border-red-500/30' :
-                            g.rsvpStatus === 'Labda' ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' :
-                            'bg-white/5 text-slate-400 border-white/10'
-                          }`}
-                        >
-                          <option value="Atahudhuria" className="bg-[#0c1427] text-emerald-400 font-bold">🟢 Atahudhuria</option>
-                          <option value="Hatahudhuria" className="bg-[#0c1427] text-rose-400 font-bold">🔴 Hatahudhuria</option>
-                          <option value="Labda" className="bg-[#0c1427] text-amber-400 font-bold">🟡 Labda</option>
-                          <option value="Bado" className="bg-[#0c1427] text-slate-400 font-bold">⚪ Bado Jibu</option>
-                        </select>
-                      )}
+                        }`}
+                      >
+                        <option value="Atahudhuria" className="bg-[#0c1427] text-emerald-400 font-bold">🟢 Atahudhuria</option>
+                        <option value="Hatahudhuria" className="bg-[#0c1427] text-rose-400 font-bold">🔴 Hatahudhuria</option>
+                        <option value="Labda" className="bg-[#0c1427] text-amber-400 font-bold">🟡 Labda</option>
+                        <option value="Bado" className="bg-[#0c1427] text-slate-400 font-bold">⚪ Bado Jibu</option>
+                      </select>
                     </td>
 
                     <td className="px-5 py-3 text-center font-bold font-mono text-slate-200">
@@ -1024,17 +910,15 @@ export default function RSVPResponses({
                       {g.rsvpComment || '-'}
                     </td>
 
-                    {/* Test IFrame / Simulator launch (Admin only) */}
-                    {!isScannerPortal && (
-                      <td className="px-5 py-3 text-right font-bold">
-                        <button
-                          onClick={() => handleLaunchSimulator(g.id)}
-                          className="px-3 py-1.5 bg-white/10 hover:bg-white/15 border border-white/10 text-white text-[10px] font-bold rounded-lg transition shrink-0 cursor-pointer"
-                        >
-                          {isEn ? 'Simulate RSVP' : 'Jaribu RSVP (Simulate)'}
-                        </button>
-                      </td>
-                    )}
+                    {/* Test IFrame / Simulator launch */}
+                    <td className="px-5 py-3 text-right font-bold">
+                      <button
+                        onClick={() => handleLaunchSimulator(g.id)}
+                        className="px-3 py-1.5 bg-white/10 hover:bg-white/15 border border-white/10 text-white text-[10px] font-bold rounded-lg transition shrink-0 cursor-pointer"
+                      >
+                        {isEn ? 'Simulate RSVP' : 'Jaribu RSVP (Simulate)'}
+                      </button>
+                    </td>
 
                   </tr>
                 ))
@@ -1046,18 +930,16 @@ export default function RSVPResponses({
         </div>
       </div> {/* End of main multi-filter layout container */}
 
-      {/* Navigation section (Admin only) */}
-      {!isScannerPortal && (
-        <div className="flex justify-end pt-4 border-t border-white/10">
-          <button
-            onClick={onNext}
-            className="px-6 py-3.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:shadow-[0_0_15px_rgba(59,130,246,0.30)] text-white font-bold rounded-xl transition shadow flex items-center space-x-2 text-xs"
-          >
-            <span>{isEn ? 'Gate Check-in (QR Scanner)' : 'Uhakiki wa Mlangoni (QR Scanner)'}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      {/* Navigation section */}
+      <div className="flex justify-end pt-4 border-t border-white/10">
+        <button
+          onClick={onNext}
+          className="px-6 py-3.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:shadow-[0_0_15px_rgba(59,130,246,0.30)] text-white font-bold rounded-xl transition shadow flex items-center space-x-2 text-xs"
+        >
+          <span>{isEn ? 'Gate Check-in (QR Scanner)' : 'Uhakiki wa Mlangoni (QR Scanner)'}</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      </div>
 
       {/* GUEST RSVP SIMULATOR DIALOG */}
       <AnimatePresence>

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Layout, Sliders, Type, CheckCircle, Upload, Check, ArrowRight, QrCode, Sparkles, Feather } from 'lucide-react';
 import { EventDetails, TemplateSettings } from '../types';
 import { CARD_PRESETS, CardPreset } from '../data/presets';
-import { drawCardToCanvas, getCardDimensions } from '../utils/canvasHelper';
+import { drawCardToCanvas } from '../utils/canvasHelper';
 import { useLanguage } from '../context/LanguageContext';
 import AICardCopywriter from './AICardCopywriter';
 
@@ -25,8 +25,6 @@ export default function TemplatesSelector({ event, settings, onSave, onNext }: T
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [uploadedDimensions, setUploadedDimensions] = useState<{ width: number; height: number } | null>(null);
-
   const handleUploadFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -34,44 +32,23 @@ export default function TemplatesSelector({ event, settings, onSave, onNext }: T
       if (dataUrl) {
         const img = new Image();
         img.onload = () => {
-          const origW = img.width;
-          const origH = img.height;
-          const ratio = origH > 0 ? origW / origH : 1;
-          const detectedOrientation: 'portrait' | 'landscape' | 'square' =
-            ratio >= 0.85 && ratio <= 1.15
-              ? 'square'
-              : ratio > 1.15
-                ? 'landscape'
-                : 'portrait';
-
           const canvas = document.createElement('canvas');
-          let width = origW;
-          let height = origH;
-          const maxDim = 2048; // High-res preservation across portrait, landscape, and square
-          if (width > maxDim || height > maxDim) {
-            if (width >= height) {
-              height = Math.round((maxDim / width) * height);
-              width = maxDim;
-            } else {
-              width = Math.round((maxDim / height) * width);
-              height = maxDim;
-            }
+          let width = img.width;
+          let height = img.height;
+          const maxW = 2048; // Imeongezwa kuruhusu ubora wa hali ya juu (high-res)
+          if (width > maxW) {
+            height = (maxW / width) * height;
+            width = maxW;
           }
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(img, 0, 0, width, height);
-          }
+          ctx?.drawImage(img, 0, 0, width, height);
           const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.95);
 
-          setUploadedDimensions({ width: origW, height: origH });
           setLocalSettings(prev => ({
             ...prev,
-            imageUrl: compressedDataUrl,
-            orientation: detectedOrientation
+            imageUrl: compressedDataUrl
           }));
           setSelectedPresetId('custom-uploaded');
         };
@@ -86,16 +63,8 @@ export default function TemplatesSelector({ event, settings, onSave, onNext }: T
   const settingsStr = JSON.stringify(settings);
   useEffect(() => {
     const parsed = JSON.parse(settingsStr);
-    setLocalSettings({
-      ...parsed,
-      orientation: parsed.orientation || 'portrait',
-    });
-    if (parsed.imageUrl?.startsWith('data:')) {
-      setSelectedPresetId('custom-uploaded');
-    } else {
-      const matchedPreset = CARD_PRESETS.find(p => p.bgColor === parsed.imageUrl);
-      setSelectedPresetId(matchedPreset ? matchedPreset.id : 'send-off');
-    }
+    setLocalSettings(parsed);
+    setSelectedPresetId(parsed.imageUrl?.startsWith('data:') ? 'custom-uploaded' : 'send-off');
   }, [settingsStr, event.id]);
 
   // Re-draw canvas on localSettings change or event change
@@ -260,14 +229,10 @@ export default function TemplatesSelector({ event, settings, onSave, onNext }: T
                   <p className="font-bold text-white text-[10px]">
                     {language === 'sw' ? 'BURUTA AU BOFYA HAPA' : 'DRAG OR TAP TO INDEX'}
                   </p>
-                  <p className="text-[8px] text-slate-400 mt-0.5 max-w-[180px] leading-normal">
+                  <p className="text-[8px] text-slate-400 mt-0.5 max-w-[150px] leading-normal">
                     {selectedPresetId === 'custom-uploaded' 
-                      ? (uploadedDimensions
-                          ? (language === 'sw'
-                              ? `✓ Imepakiwa (${uploadedDimensions.width}×${uploadedDimensions.height} px)`
-                              : `✓ Loaded (${uploadedDimensions.width}×${uploadedDimensions.height} px)`)
-                          : (language === 'sw' ? '✓ Picha ya Kadi Imepakiwa' : '✓ Custom card loaded successfully'))
-                      : (language === 'sw' ? '.PNG au .JPG (Wima 3:4, Mraba 1:1, au Ulalo 4:3)' : '.PNG or .JPG (Portrait 3:4, Square 1:1, or Landscape 4:3)')
+                      ? (language === 'sw' ? '✓ Picha ya Kadi Imepakiwa' : '✓ Custom card loaded successfully') 
+                      : (language === 'sw' ? '.PNG au .JPG (Mapendekezo ya 3:4)' : '.PNG or .JPG (Preferred 3:4 ratio)')
                     }
                   </p>
                 </div>
@@ -374,7 +339,7 @@ export default function TemplatesSelector({ event, settings, onSave, onNext }: T
                     <input 
                       type="range" 
                       min="12" 
-                      max="48" 
+                      max="40" 
                       value={localSettings.guestNameSize}
                       onChange={(e) => setLocalSettings({ ...localSettings, guestNameSize: parseInt(e.target.value) })}
                       className="w-full h-1 bg-slate-950 rounded-lg appearance-none cursor-pointer accent-blue-500"
@@ -450,7 +415,7 @@ export default function TemplatesSelector({ event, settings, onSave, onNext }: T
                     <input 
                       type="range" 
                       min="30" 
-                      max="180" 
+                      max="150" 
                       value={localSettings.qrCodeSize}
                       onChange={(e) => setLocalSettings({ ...localSettings, qrCodeSize: parseInt(e.target.value) })}
                       className="w-full h-1 bg-slate-950 rounded-lg appearance-none cursor-pointer accent-blue-500"
@@ -587,12 +552,11 @@ export default function TemplatesSelector({ event, settings, onSave, onNext }: T
               <select
                 id="orientation-select"
                 value={localSettings.orientation || 'portrait'}
-                onChange={(e) => setLocalSettings({ ...localSettings, orientation: e.target.value as 'portrait' | 'landscape' | 'square' })}
+                onChange={(e) => setLocalSettings({ ...localSettings, orientation: e.target.value as 'portrait' | 'landscape' })}
                 className="w-full border border-white/10 bg-[#050b18] rounded-xl px-3 py-2 text-white focus:outline-none cursor-pointer text-xs font-semibold"
               >
-                <option value="portrait" className="bg-[#050b18] text-white">{language === 'sw' ? 'Wima (Portrait 3:4)' : 'Portrait (3:4)'}</option>
-                <option value="square" className="bg-[#050b18] text-white">{language === 'sw' ? 'Mraba (Square 1:1)' : 'Square (1:1)'}</option>
-                <option value="landscape" className="bg-[#050b18] text-white">{language === 'sw' ? 'Ulalo (Landscape 4:3)' : 'Landscape (4:3)'}</option>
+                <option value="portrait" className="bg-[#050b18] text-white">{language === 'sw' ? 'Wima (Portrait)' : 'Portrait'}</option>
+                <option value="landscape" className="bg-[#050b18] text-white">{language === 'sw' ? 'Ulalo (Landscape)' : 'Landscape'}</option>
               </select>
             </div>
           </div>
@@ -626,42 +590,28 @@ export default function TemplatesSelector({ event, settings, onSave, onNext }: T
 
         {/* RIGHT COLUMN: Canvas Workspace Live Preview (5 Cols) */}
         <div className="lg:col-span-5 flex flex-col items-center space-y-3">
-          {(() => {
-            const previewDims = getCardDimensions(localSettings.orientation, 3);
-            const labelDims = getCardDimensions(localSettings.orientation, 1);
-            const containerAspectClass =
-              localSettings.orientation === 'landscape'
-                ? 'aspect-[4/3] max-w-[450px]'
-                : localSettings.orientation === 'square'
-                  ? 'aspect-square max-w-[400px]'
-                  : 'aspect-[3/4] max-w-[340px]';
-            return (
-              <>
-                <h3 className="font-bold text-slate-350 text-[11px] uppercase tracking-wider font-mono self-start text-center w-full">
-                  {language === 'sw'
-                    ? `3. Mwonekano wa Kadi (${labelDims.baseW} x ${labelDims.baseH} px)`
-                    : `3. Live Canva Preview (${labelDims.baseW} x ${labelDims.baseH} px)`}
-                </h3>
-                
-                <div id="preview" className={`relative border-4 border-white/10 rounded-3xl shadow-2xl overflow-hidden bg-white w-full ${containerAspectClass}`}>
-                  <canvas 
-                    ref={canvasRef} 
-                    width={previewDims.width} 
-                    height={previewDims.height} 
-                    className="w-full h-auto block bg-white"
-                  />
-                  {/* Transparent 'PREVIEW MODE' watermark overlay */}
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center select-none z-30 overflow-hidden">
-                    <div className="transform -rotate-45 border-4 border-slate-900/15 rounded-2xl px-6 py-2 sm:px-8 sm:py-3 bg-white/10 shadow-inner backdrop-blur-[1px]">
-                      <span className="text-slate-900/25 font-black text-xl sm:text-3xl tracking-[0.25em] uppercase whitespace-nowrap select-none">
-                        PREVIEW MODE
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </>
-            );
-          })()}
+          <h3 className="font-bold text-slate-350 text-[11px] uppercase tracking-wider font-mono self-start text-center w-full">
+            {language === 'sw' 
+              ? (localSettings.orientation === 'landscape' ? '3. Mwonekano wa Kadi (600 x 450 px)' : '3. Mwonekano wa Kadi (450 x 600 px)') 
+              : (localSettings.orientation === 'landscape' ? '3. Live Canva Preview (600 x 450 px)' : '3. Live Canva Preview (450 x 600 px)')}
+          </h3>
+          
+          <div id="preview" className={`relative border-4 border-white/10 rounded-3xl shadow-2xl overflow-hidden bg-white w-full ${localSettings.orientation === 'landscape' ? 'aspect-[4/3] max-w-[450px]' : 'aspect-[3/4] max-w-[340px]'}`}>
+            <canvas 
+              ref={canvasRef} 
+              width={(localSettings.orientation === 'landscape' ? 600 : 450) * 3} 
+              height={(localSettings.orientation === 'landscape' ? 450 : 600) * 3} 
+              className="w-full h-auto block bg-white"
+            />
+            {/* Transparent 'PREVIEW MODE' watermark overlay */}
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center select-none z-30 overflow-hidden">
+              <div className="transform -rotate-45 border-4 border-slate-900/15 rounded-2xl px-6 py-2 sm:px-8 sm:py-3 bg-white/10 shadow-inner backdrop-blur-[1px]">
+                <span className="text-slate-900/25 font-black text-xl sm:text-3xl tracking-[0.25em] uppercase whitespace-nowrap select-none">
+                  PREVIEW MODE
+                </span>
+              </div>
+            </div>
+          </div>
           <p className="text-[10px] text-slate-400 italic text-center leading-relaxed">
             {language === 'sw' 
               ? 'Huu ndio mwonekano halisi wa kadi kila mgeni atakayoipakua kipekee ikiwa na jina lake, aina yake, na nambari yake ya kipekee ya QR Code.'

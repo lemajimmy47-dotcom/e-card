@@ -36,6 +36,27 @@ export default function Login({ onSuccess, onBack }: LoginProps) {
     setIsLoading(true);
 
     try {
+      // Fetch the latest state to dynamically validate Event IDs on any device
+      const response = await fetch('/api/state');
+      const validEventIds = ['event-starter', 'wedding-jimson-lema'];
+
+      if (response.ok) {
+        const data = await response.json();
+        const currentEvents = data.eventsList || [];
+        const currentEventDetails = data.eventDetails || null;
+
+        if (Array.isArray(currentEvents)) {
+          currentEvents.forEach((ev: any) => {
+            if (ev.id && !validEventIds.includes(ev.id)) {
+              validEventIds.push(ev.id);
+            }
+          });
+        }
+        if (currentEventDetails && currentEventDetails.id && !validEventIds.includes(currentEventDetails.id)) {
+          validEventIds.push(currentEventDetails.id);
+        }
+      }
+
       const trimmedUser = username.trim().toLowerCase();
       const trimmedPass = password.trim();
 
@@ -56,18 +77,84 @@ export default function Login({ onSuccess, onBack }: LoginProps) {
         safeLocalStorage.removeItem('eventcard_scanner_mode');
         safeLocalStorage.removeItem('eventcard_scanner_event_id');
         onSuccess();
+      } else if (
+        trimmedUser === 'scanner' && 
+        (validEventIds.includes(trimmedPass) || 
+         validEventIds.map(id => id.toLowerCase()).includes(trimmedPass.toLowerCase()))
+      ) {
+        await logAttempt(true);
+        // Find correct cased ID if matched in a case-insensitive way
+        const correctCasedId = validEventIds.find(id => id.toLowerCase() === trimmedPass.toLowerCase()) || trimmedPass;
+        safeLocalStorage.setItem('eventcard_scanner_mode', 'true');
+        safeLocalStorage.setItem('eventcard_scanner_event_id', correctCasedId);
+        onSuccess();
       } else {
         await logAttempt(false);
-        setError(language === 'sw'
-          ? 'Jina la mtumiaji au nenosiri si sahihi! Wasimamizi wa mlangoni wanapaswa kutumia Link Salama iliyotumwa na mwandaaji.'
-          : 'Incorrect username or password! Gatekeepers should open the Protected Gate Link provided by the organizer.');
+        setError(language === 'sw' 
+          ? 'Jina la mtumiaji au nenosiri si sahihi! Kwa mlinzi mlangoni, weka username kuelekezwa "scanner" na password kuwa ID ya tukio.'
+          : 'Incorrect username or password! Scanners should use username "scanner" and Event ID as password.');
         setIsLoading(false);
       }
     } catch (err: any) {
-      setError(language === 'sw'
-        ? 'Hitilafu ya mtandao! Tafadhali thibitisha muunganisho wa internet na ujaribu tena.'
-        : 'Network error! Please check your internet connection and try again.');
-      setIsLoading(false);
+      console.warn('Network issue fetching state, falling back to local storage:', err);
+      const savedEvents = safeLocalStorage.getItem('kadi_events_list');
+      const savedEvent = safeLocalStorage.getItem('kadi_event');
+      const fallbackEventIds = ['event-starter', 'wedding-jimson-lema'];
+
+      if (savedEvents) {
+        try {
+          const parsed = JSON.parse(savedEvents);
+          if (Array.isArray(parsed)) {
+            parsed.forEach((ev: any) => {
+              if (ev.id) fallbackEventIds.push(ev.id);
+            });
+          }
+        } catch (e) {}
+      }
+      if (savedEvent) {
+        try {
+          const parsed = JSON.parse(savedEvent);
+          if (parsed.id) fallbackEventIds.push(parsed.id);
+        } catch (e) {}
+      }
+
+      const trimmedUser = username.trim().toLowerCase();
+      const trimmedPass = password.trim();
+
+      const logAttempt = async (success: boolean) => {
+        try {
+          await fetch('/api/auth/login-attempt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: trimmedUser, success })
+          });
+        } catch (err) {
+          console.warn('Failed to log login attempt', err);
+        }
+      };
+
+      if (trimmedUser === 'jimson' && (trimmedPass === 'jimson' || trimmedPass === 'admin')) {
+        await logAttempt(true);
+        safeLocalStorage.removeItem('eventcard_scanner_mode');
+        safeLocalStorage.removeItem('eventcard_scanner_event_id');
+        onSuccess();
+      } else if (
+        trimmedUser === 'scanner' && 
+        (fallbackEventIds.includes(trimmedPass) || 
+         fallbackEventIds.map(id => id.toLowerCase()).includes(trimmedPass.toLowerCase()))
+      ) {
+        await logAttempt(true);
+        const correctCasedId = fallbackEventIds.find(id => id.toLowerCase() === trimmedPass.toLowerCase()) || trimmedPass;
+        safeLocalStorage.setItem('eventcard_scanner_mode', 'true');
+        safeLocalStorage.setItem('eventcard_scanner_event_id', correctCasedId);
+        onSuccess();
+      } else {
+        await logAttempt(false);
+        setError(language === 'sw' 
+          ? 'Hitilafu ya mtandao au taarifa zisizo sahihi! Tafadhali thibitisha muunganisho wa internet na ujaribu tena.'
+          : 'Network error or incorrect credentials! Please check your internet connection and verify credentials.');
+        setIsLoading(false);
+      }
     }
   };
 
