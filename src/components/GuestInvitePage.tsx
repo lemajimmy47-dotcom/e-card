@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { Phone, MessageCircle } from 'lucide-react';
 import { EventDetails, TemplateSettings, Guest } from '../types';
-import { drawCardToCanvas } from '../utils/canvasHelper';
+import { drawCardToCanvas, getCardDimensions } from '../utils/canvasHelper';
 import { useLanguage } from '../context/LanguageContext';
 
 interface GuestInvitePageProps {
@@ -117,9 +117,9 @@ export default function GuestInvitePage({ guest, event, settings, viewMode: prop
 
   useEffect(() => {
     const canvas = document.createElement('canvas');
-    const scaleFactor = 3;
-    canvas.width = (settings.orientation === 'landscape' ? 600 : 450) * scaleFactor;
-    canvas.height = (settings.orientation === 'landscape' ? 450 : 600) * scaleFactor;
+    const dims = getCardDimensions(settings.orientation, 3);
+    canvas.width = dims.width;
+    canvas.height = dims.height;
     
     drawCardToCanvas(
         canvas, 
@@ -430,6 +430,47 @@ export default function GuestInvitePage({ guest, event, settings, viewMode: prop
              <p className="text-sm text-neutral-400">
                {isEn ? "Welcome, dear" : "Karibu, mpendwa"} <span className="font-bold text-amber-400 uppercase">{guest.name}</span>
              </p>
+
+             {((event.senderId || '').toUpperCase().includes('KIPAIMARA') ||
+               (event.eventType || '').toUpperCase().includes('KIPAIMARA') ||
+               (event.name || '').toLowerCase().includes('kipaimara')) && (() => {
+                 const kMode = event.smsTemplates?.kipaimaraMode || 'same_day';
+                 const kChurch = event.smsTemplates?.kipaimaraChurchName;
+                 const kSvcDate = event.smsTemplates?.kipaimaraServiceDate;
+                 const kSvcTime = event.smsTemplates?.kipaimaraServiceTime;
+                 const kMentionPrior = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
+                 return (
+                   <div className="mt-3 mx-auto max-w-md bg-indigo-500/10 border border-indigo-500/25 rounded-2xl p-3.5 text-left space-y-1.5 text-xs">
+                     {kMode === 'same_day' && (kChurch || kSvcTime) && (
+                       <p className="text-indigo-200">
+                         <strong className="text-indigo-300">{isEn ? 'Church Service:' : 'Ibada Kanisani:'}</strong>{' '}
+                         {kChurch || (isEn ? 'At Church' : 'Kanisani')} {kSvcTime ? `(${kSvcTime})` : ''}
+                       </p>
+                     )}
+                     {kMode === 'separate_dates' && (kSvcDate || kChurch || kSvcTime) && (
+                       <p className="text-indigo-200">
+                         <strong className="text-indigo-300">{isEn ? 'Church Service:' : 'Ibada Kanisani:'}</strong>{' '}
+                         {[kSvcDate, kSvcTime, kChurch].filter(Boolean).join(' • ')}
+                       </p>
+                     )}
+                     {kMode === 'celebration_only' && kMentionPrior && kSvcDate && (
+                       <p className="text-indigo-200 italic text-[11px]">
+                         {isEn
+                           ? `Confirmation service took place on ${kSvcDate}`
+                           : `Ibada ya Kipaimara ilifanyika tarehe ${kSvcDate}`}
+                       </p>
+                     )}
+                     <p className="text-white">
+                       <strong className="text-amber-300">
+                         {kMode === 'celebration_only'
+                           ? (isEn ? 'Celebration:' : 'Sherehe ya Pongezi:')
+                           : (isEn ? 'Reception:' : 'Sherehe Ukumbini:')}
+                       </strong>{' '}
+                       {event.date || ''}{event.time ? ` • ${event.time} ${event.period || ''}` : ''}{event.eventHallName ? ` • ${event.eventHallName}` : ''}
+                     </p>
+                   </div>
+                 );
+               })()}
           </div>
         )}
         

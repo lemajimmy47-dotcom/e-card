@@ -1,25 +1,187 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { QrCode, CheckCircle, XCircle, AlertTriangle, ShieldCheck, Search, Users, Sparkles, MapPin, History, Clock, Download, Camera, X, Globe, ExternalLink, RefreshCw } from 'lucide-react';
+import { QrCode, CheckCircle, XCircle, AlertTriangle, ShieldCheck, Search, Users, Sparkles, MapPin, History, Clock, Download, Camera, X, Globe, ExternalLink, RefreshCw, Lock, KeyRound, Eye, EyeOff, Trash2, Copy, Shield } from 'lucide-react';
 import { EventDetails, Guest } from '../types';
 import QRCode from 'qrcode';
 import jsQR from 'jsqr';
 import { useLanguage } from '../context/LanguageContext';
 import { safeLocalStorage } from '../utils/storage';
+import RSVPResponses from './RSVPResponses';
+
+export interface ScannerPortalPermissions {
+  label: string;
+  allowRsvp: boolean;
+  allowRsvpEdit: boolean;
+  maskPhones: boolean;
+}
+
+interface ScopedScannerLinkSummary {
+  id: string;
+  eventId: string;
+  label: string;
+  allowRsvp: boolean;
+  allowRsvpEdit: boolean;
+  maskPhones: boolean;
+  revoked: boolean;
+  expiresAt: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+  scanCount: number;
+  hasPin: boolean;
+}
 
 interface QRScannerProps {
   event: EventDetails;
   guests: Guest[];
   onUpdateGuests: (guests: Guest[], actionDesc?: string, skipServerSave?: boolean) => void;
   isStandaloneOnly?: boolean;
+  scannerPermissions?: ScannerPortalPermissions;
+  controlledTab?: 'scanner' | 'list' | 'logs' | 'rsvp';
+  onTabChange?: (tab: 'scanner' | 'list' | 'logs' | 'rsvp') => void;
+  onScannerCheckIn?: (guestId: string, payload: { checkedInTime?: string; photoUrl?: string; admitCount?: number }) => Promise<void>;
+  onScannerRsvpUpdate?: (
+    guestId: string,
+    newStatus: 'Atahudhuria' | 'Hatahudhuria' | 'Labda' | 'Bado',
+    count: number,
+    comment?: string
+  ) => Promise<void>;
 }
 
-export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneOnly = false }: QRScannerProps) {
+const getCardMaxCapacity = (g: Guest): number => {
+  const upper = String(g.cardType || '').toUpperCase();
+  if (upper.includes('DOUBLE') || upper.includes('COUPLE')) {
+    return Math.max(2, Number(g.maxGuests) || 2);
+  }
+  if (Number(g.maxGuests) && Number(g.maxGuests) > 1) {
+    return Number(g.maxGuests);
+  }
+  return 1;
+};
+
+const getGuestCheckedInCount = (g: Guest): number => {
+  if (typeof g.checkedInCount === 'number' && g.checkedInCount > 0) {
+    return g.checkedInCount;
+  }
+  return g.checkedIn ? getCardMaxCapacity(g) : 0;
+};
+
+const getGuestArrivalTimes = (g: Guest): string[] => {
+  if (Array.isArray(g.checkedInTimes) && g.checkedInTimes.length > 0) {
+    return g.checkedInTimes;
+  }
+  return g.checkedInTime ? [g.checkedInTime] : [];
+};
+
+export default function QRScanner({
+  event,
+  guests,
+  onUpdateGuests,
+  isStandaloneOnly = false,
+  scannerPermissions,
+  controlledTab,
+  onTabChange,
+  onScannerCheckIn,
+  onScannerRsvpUpdate,
+}: QRScannerProps) {
   const { language } = useLanguage();
   const isEn = language === 'en';
   const [copiedLink, setCopiedLink] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
-  const isReadOnlyScanner = typeof window !== 'undefined' && safeLocalStorage.getItem('eventcard_scanner_mode') === 'true';
+  const [copiedInviteMsg, setCopiedInviteMsg] = useState(false);
+  const isReadOnlyScanner = isStandaloneOnly;
+
+  // Hardened Scanner Links Console State (Admin mode only)
+  const [scannerLinks, setScannerLinks] = useState<ScopedScannerLinkSummary[]>([]);
+  const [linksLoading, setLinksLoading] = useState(false);
+  const [creatingLink, setCreatingLink] = useState(false);
+  const [newLinkLabel, setNewLinkLabel] = useState('Kituo cha Mlango Mkuu');
+  const [newLinkMode, setNewLinkMode] = useState<'scan_only' | 'scan_rsvp_read' | 'scan_rsvp_edit'>('scan_rsvp_read');
+  const [newLinkPin, setNewLinkPin] = useState('');
+  const [showNewPin, setShowNewPin] = useState(false);
+  const [newLinkMaskPhones, setNewLinkMaskPhones] = useState(true);
+  const [newLinkExpiryHours, setNewLinkExpiryHours] = useState<string>('48');
+  const [linkConsoleError, setLinkConsoleError] = useState('');
+  const [generatedLinkResult, setGeneratedLinkResult] = useState<{ url: string; label: string; hasPin: boolean; pinUsed?: string; allowRsvp: boolean; allowRsvpEdit: boolean } | null>(null);
+
+  useEffect(() => {
+    if (isStandaloneOnly || !event?.id) return;
+    setLinksLoading(true);
+    fetch(`/api/scanner-links/${encodeURIComponent(event.id)}`)
+      .then(r => r.json())
+      .then(d => {
+        if (d && Array.isArray(d.links)) {
+          setScannerLinks(d.links);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLinksLoading(false));
+  }, [event?.id, isStandaloneOnly]);
+
+  const handleCreateSecureLink = async () => {
+    setLinkConsoleError('');
+    const trimmedPin = newLinkPin.trim();
+    if (trimmedPin && (trimmedPin.length < 4 || trimmedPin.length > 16)) {
+      setLinkConsoleError(isEn ? 'Security PIN must be 4–16 characters.' : 'PIN ya ulinzi lazima iwe na herufi/tarakimu 4 hadi 16.');
+      return;
+    }
+
+    setCreatingLink(true);
+    try {
+      const res = await fetch('/api/scanner-links', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: event.id,
+          label: newLinkLabel.trim() || 'Kituo cha Mlangoni',
+          allowRsvp: newLinkMode !== 'scan_only',
+          allowRsvpEdit: newLinkMode === 'scan_rsvp_edit',
+          maskPhones: newLinkMaskPhones,
+          pin: trimmedPin || undefined,
+          expiresInHours: Number(newLinkExpiryHours) || 0,
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setLinkConsoleError(data.error || 'Imeshindikana kutengeneza link.');
+        return;
+      }
+
+      const fullUrl = `${window.location.origin}/?st=${encodeURIComponent(data.rawToken)}`;
+      setGeneratedLinkResult({
+        url: fullUrl,
+        label: data.link.label,
+        hasPin: data.link.hasPin,
+        pinUsed: trimmedPin || undefined,
+        allowRsvp: data.link.allowRsvp,
+        allowRsvpEdit: data.link.allowRsvpEdit,
+      });
+      setScannerLinks(prev => [data.link, ...prev]);
+      setNewLinkPin('');
+    } catch (err: any) {
+      setLinkConsoleError(err.message || 'Hitilafu ya mtandao.');
+    } finally {
+      setCreatingLink(false);
+    }
+  };
+
+  const handleRevokeLink = async (linkId: string) => {
+    try {
+      const res = await fetch(`/api/scanner-links/${encodeURIComponent(linkId)}/revoke`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.link) {
+        setScannerLinks(prev => prev.map(l => l.id === linkId ? data.link : l));
+      }
+    } catch {}
+  };
+
+  const handleDeleteLink = async (linkId: string) => {
+    try {
+      const res = await fetch(`/api/scanner-links/${encodeURIComponent(linkId)}`, { method: 'DELETE' });
+      if (res.ok) {
+        setScannerLinks(prev => prev.filter(l => l.id !== linkId));
+      }
+    } catch {}
+  };
 
   // Connection/Sync states
   const [isOnline, setIsOnline] = useState<boolean>(() => {
@@ -31,7 +193,7 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
     }
     return false;
   });
-  const [pendingSyncQueue, setPendingSyncQueue] = useState<{ guestId: string; checkedInTime: string }[]>(() => {
+  const [pendingSyncQueue, setPendingSyncQueue] = useState<{ guestId: string; checkedInTime: string; admitCount?: number }[]>(() => {
     if (typeof window !== 'undefined') {
       try {
         const saved = safeLocalStorage.getItem(`eventcard_pending_sync_${event.id}`);
@@ -47,20 +209,34 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
   const [selectedGuestSimId, setSelectedGuestSimId] = useState('');
   const [manualCode, setManualCode] = useState('');
   const [manualError, setManualError] = useState('');
+  const [pendingDoubleGuest, setPendingDoubleGuest] = useState<{
+    target: Guest;
+    currentCount: number;
+    maxCap: number;
+  } | null>(null);
   const [scanResult, setScanResult] = useState<{
     status: 'success' | 'duplicate' | 'error';
     guestId?: string;
     guestName?: string;
     cardType?: string;
     companions?: number;
+    admittedNow?: number;
+    totalAdmitted?: number;
+    maxCapacity?: number;
+    arrivalTimes?: string[];
     time?: string;
     isOfflineSaved?: boolean;
   } | null>(null);
 
-  const [activeTab, setActiveTab ] = useState<'scanner' | 'list' | 'logs'>('scanner');
+  const [internalTab, setInternalTab] = useState<'scanner' | 'list' | 'logs' | 'rsvp'>('scanner');
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (nextTab: 'scanner' | 'list' | 'logs' | 'rsvp') => {
+    setInternalTab(nextTab);
+    onTabChange?.(nextTab);
+  };
   const [listSearch, setListSearch] = useState('');
   const [listFilter, setListFilter] = useState<'all' | 'checked-in' | 'pending' | 'confirmed'>('confirmed');
-  const [recentScans, setRecentScans] = useState<{ id: string; name: string; time: string; cardType: string }[]>([]);
+  const [recentScans, setRecentScans] = useState<{ id: string; name: string; time: string; cardType: string; progressLabel?: string }[]>([]);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   // Monitor network status
@@ -93,31 +269,54 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
     setSyncingNow(true);
     try {
       let updatedGuests = [...guestsRef.current];
-      pendingSyncQueue.forEach(item => {
+      for (const item of pendingSyncQueue) {
+        const admit = item.admitCount && item.admitCount > 0 ? item.admitCount : 1;
         updatedGuests = updatedGuests.map(g => {
-          if (g.id === item.guestId && !g.checkedIn) {
+          if (g.id === item.guestId) {
+            const maxCap = getCardMaxCapacity(g);
+            const prevCount = getGuestCheckedInCount(g);
+            if (prevCount >= maxCap) return g;
+            const nextCount = Math.min(maxCap, prevCount + admit);
+            const prevTimes = getGuestArrivalTimes(g);
+            const nextTimes = prevTimes.includes(item.checkedInTime) ? prevTimes : [...prevTimes, item.checkedInTime];
             return {
               ...g,
               checkedIn: true,
-              checkedInTime: item.checkedInTime
+              checkedInCount: nextCount,
+              checkedInTimes: nextTimes,
+              checkedInTime: g.checkedInTime || item.checkedInTime
             };
           }
           return g;
         });
-      });
+        if (onScannerCheckIn) {
+          try {
+            await onScannerCheckIn(item.guestId, { checkedInTime: item.checkedInTime, admitCount: admit });
+          } catch (err: any) {
+            // If server says card is already full (409), ignore during replay
+            if (!String(err?.message || '').toLowerCase().includes('full') && !String(err?.message || '').toLowerCase().includes('wameshaingia')) {
+              throw err;
+            }
+          }
+        }
+      }
 
       const syncDesc = isEn 
         ? `Synced ${pendingSyncQueue.length} offline gate check-ins to server` 
-        : `Amesawazisha wageni ${pendingSyncQueue.length} walioingia nje ya mtandao kwenda kwenye server kuu`;
+        : `Amesawazisha uhakiki ${pendingSyncQueue.length} uliofanyika nje ya mtandao kwenda kwenye server kuu`;
       
-      await onUpdateGuests(updatedGuests, syncDesc, false);
+      if (!onScannerCheckIn) {
+        await onUpdateGuests(updatedGuests, syncDesc, false);
+      } else {
+        onUpdateGuests(updatedGuests, syncDesc, true);
+      }
       
       setPendingSyncQueue([]);
       
       setScanResult({
         status: 'success',
         guestName: isEn ? 'Synchronization Complete!' : 'Marekebisho Yamesawazishwa!',
-        cardType: isEn ? `${pendingSyncQueue.length} guests synced` : `Wageni ${pendingSyncQueue.length} wamesawazishwa`
+        cardType: isEn ? `${pendingSyncQueue.length} scans synced` : `Skani ${pendingSyncQueue.length} zimesawazishwa`
       });
       playFeedbackSound('success');
     } catch (e) {
@@ -177,14 +376,19 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
   // Load initially checked-in guests if any exist
   useEffect(() => {
     const checkedInGuests = guestsRef.current
-      .filter(g => g.checkedIn && g.checkedInTime)
+      .filter(g => getGuestCheckedInCount(g) > 0 && g.checkedInTime)
       .slice(-5)
-      .map(g => ({
-        id: g.id,
-        name: g.name,
-        time: g.checkedInTime || '',
-        cardType: g.cardType
-      }))
+      .map(g => {
+        const maxCap = getCardMaxCapacity(g);
+        const count = getGuestCheckedInCount(g);
+        return {
+          id: g.id,
+          name: g.name,
+          time: getGuestArrivalTimes(g).slice(-1)[0] || g.checkedInTime || '',
+          cardType: g.cardType,
+          progressLabel: maxCap > 1 ? `${count}/${maxCap}` : undefined
+        };
+      })
       .reverse(); // Newest first
     setRecentScans(checkedInGuests);
   }, []);
@@ -206,13 +410,13 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
   }, []);
 
   const handleExportCheckedInCsv = () => {
-    const checkedInGuests = guests.filter(g => g.checkedIn);
+    const checkedInGuests = guests.filter(g => getGuestCheckedInCount(g) > 0);
     if (checkedInGuests.length === 0) return;
 
     // Build simple CSV with headers
     const headers = isEn 
-      ? ["ID", "Card Code", "Guest Name", "Phone Number", "Card Type", "Check-in Time", "RSVP Status", "Companions Count"]
-      : isEn ? ["ID", "Code", "Guest Name", "Phone Number", "Card Type", "Check-in Time", "RSVP Status", "Companions"] : ["ID", "Namba ya Kadi (Code)", "Jina la Mgeni", "Namba ya Simu", "Aina ya Kadi (Card Type)", "Muda wa Kuingia (Check-in Time)", "RSVP Status", "Idadi ya Wageni (Companions)"];
+      ? ["ID", "Card Code", "Guest Name", "Phone Number", "Card Type", "Check-in Time", "Admitted Count", "Card Capacity", "RSVP Status"]
+      : ["ID", "Namba ya Kadi (Code)", "Jina la Mgeni", "Namba ya Simu", "Aina ya Kadi (Card Type)", "Muda wa Kuingia (Check-in Time)", "Walioingia (Count)", "Uwezo wa Kadi", "RSVP Status"];
     const csvRows = [
       headers.join(","),
       ...checkedInGuests.map(g => [
@@ -221,9 +425,10 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
         `"${(g.name || '').replace(/"/g, '""')}"`,
         g.phone || '',
         g.cardType || '',
-        g.checkedInTime || '',
-        g.rsvpStatus || '',
-        g.rsvpGuestsCount || 1
+        `"${getGuestArrivalTimes(g).join(' | ') || g.checkedInTime || ''}"`,
+        getGuestCheckedInCount(g),
+        getCardMaxCapacity(g),
+        g.rsvpStatus || ''
       ].join(","))
     ];
 
@@ -326,7 +531,7 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
   };
 
   // Simulated Scan triggers
-  const playFeedbackSound = (type: 'success' | 'error' | 'duplicate') => {
+  const playFeedbackSound = (type: 'success' | 'error' | 'duplicate' | 'prompt') => {
     try {
       const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioContextClass) return;
@@ -353,6 +558,20 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
           osc.start(now);
           osc.stop(now + 0.3);
         });
+      } else if (type === 'prompt') {
+        // Quick soft chime indicating QR detected & awaiting 1-vs-2 selection
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(698.46, now); // F5
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(0.18, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.16);
       } else if (type === 'duplicate' || type === 'error') {
         // Error / duplicate buzz
         const now = ctx.currentTime;
@@ -434,6 +653,122 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
     });
   };
 
+  const completeGuestCheckIn = (target: Guest, admitCount: number) => {
+    const latestTarget = guestsRef.current.find(g => g.id === target.id) || target;
+    const maxCap = getCardMaxCapacity(latestTarget);
+    const prevCount = getGuestCheckedInCount(latestTarget);
+    const prevTimes = getGuestArrivalTimes(latestTarget);
+    const remaining = Math.max(0, maxCap - prevCount);
+    const checkInTime = new Date().toLocaleTimeString();
+
+    if (remaining <= 0) {
+      setPendingDoubleGuest(null);
+      playFeedbackSound('duplicate');
+      setScanResult({
+        status: 'duplicate',
+        guestId: latestTarget.id,
+        guestName: latestTarget.name,
+        cardType: latestTarget.cardType,
+        companions: latestTarget.rsvpGuestsCount,
+        totalAdmitted: prevCount,
+        maxCapacity: maxCap,
+        arrivalTimes: prevTimes,
+        time: prevTimes.slice(-1)[0] || latestTarget.checkedInTime || checkInTime
+      });
+      setTimeout(() => {
+        isProcessingRef.current = false;
+      }, 1000);
+      return;
+    }
+
+    const actualAdmit = Math.max(1, Math.min(remaining, admitCount));
+    const nextCount = Math.min(maxCap, prevCount + actualAdmit);
+    const nextTimes = [...prevTimes, checkInTime];
+
+    const updated = guestsRef.current.map(g => {
+      if (g.id === latestTarget.id) {
+        return {
+          ...g,
+          checkedIn: true,
+          checkedInCount: nextCount,
+          checkedInTimes: nextTimes,
+          checkedInTime: latestTarget.checkedInTime || checkInTime
+        };
+      }
+      return g;
+    });
+
+    const isCurrentlyOffline = !isOnline || forceOffline;
+    const countTag = maxCap > 1 ? ` [${nextCount}/${maxCap}]` : '';
+
+    if (isCurrentlyOffline) {
+      // Queue it for later sync (supports split check-ins for the same DOUBLE guest)
+      setPendingSyncQueue(prev => {
+        const queuedForGuest = prev
+          .filter(item => item.guestId === latestTarget.id)
+          .reduce((sum, item) => sum + (item.admitCount || 1), 0);
+        if (queuedForGuest >= maxCap) return prev;
+        return [...prev, { guestId: latestTarget.id, checkedInTime: checkInTime, admitCount: actualAdmit }];
+      });
+
+      onUpdateGuests(updated, `Amethibitisha ushiriki mlangoni nje ya mtandao (Offline Check-in): ${latestTarget.name}${countTag}`, true);
+    } else if (onScannerCheckIn) {
+      onUpdateGuests(updated, `Check-in: ${latestTarget.name}${countTag}`, true);
+      onScannerCheckIn(latestTarget.id, { checkedInTime: checkInTime, admitCount: actualAdmit }).catch((err) => {
+        console.error('Scoped scanner check-in failed:', err);
+        const latestSynced = guestsRef.current.find(g => g.id === latestTarget.id);
+        if (latestSynced && getGuestCheckedInCount(latestSynced) >= getCardMaxCapacity(latestSynced)) {
+          playFeedbackSound('duplicate');
+          setScanResult({
+            status: 'duplicate',
+            guestId: latestSynced.id,
+            guestName: latestSynced.name,
+            cardType: latestSynced.cardType,
+            totalAdmitted: getGuestCheckedInCount(latestSynced),
+            maxCapacity: getCardMaxCapacity(latestSynced),
+            arrivalTimes: getGuestArrivalTimes(latestSynced),
+            time: getGuestArrivalTimes(latestSynced).slice(-1)[0] || latestSynced.checkedInTime || checkInTime
+          });
+        }
+      });
+    } else {
+      onUpdateGuests(updated, `Amethibitisha ushiriki mlangoni (Checked-in Guest): ${latestTarget.name}${countTag}`, false);
+    }
+
+    setPendingDoubleGuest(null);
+
+    // Add to recent scans list (newest first)
+    setRecentScans(prev => [
+      {
+        id: latestTarget.id,
+        name: latestTarget.name,
+        time: checkInTime,
+        cardType: latestTarget.cardType,
+        progressLabel: maxCap > 1 ? `${nextCount}/${maxCap}` : undefined
+      },
+      ...prev.filter(item => !(item.id === latestTarget.id && item.time === checkInTime))
+    ].slice(0, 5));
+
+    playFeedbackSound('success');
+    setScanResult({
+      status: 'success',
+      guestId: latestTarget.id,
+      guestName: latestTarget.name,
+      cardType: latestTarget.cardType,
+      companions: latestTarget.rsvpGuestsCount,
+      admittedNow: actualAdmit,
+      totalAdmitted: nextCount,
+      maxCapacity: maxCap,
+      arrivalTimes: nextTimes,
+      time: checkInTime,
+      isOfflineSaved: isCurrentlyOffline
+    });
+
+    setTimeout(() => {
+      isProcessingRef.current = false;
+    }, 1000);
+  };
+
   const triggerScanResult = (target: Guest | null, isError: boolean = false, errorMsg: string = '') => {
     // If it is a direct check-in (e.g. from table list), bypass throttling. Otherwise enforce scanner throttle.
     if (isProcessingRef.current && !isError && target) {
@@ -447,87 +782,53 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
       clearTimeout(scanTimeoutRef.current);
     }
 
-    if (isError || !target) {
+    const latestTarget = target ? (guestsRef.current.find(g => g.id === target.id) || target) : null;
+
+    if (isError || !latestTarget) {
       playFeedbackSound('error');
       setScanResult({ status: 'error' });
       if (errorMsg) {
         setManualError(errorMsg);
       }
-      playFeedbackSound('error');
       setTimeout(() => {
         isProcessingRef.current = false;
       }, 1000);
       return;
     }
 
+    const maxCap = getCardMaxCapacity(latestTarget);
+    const prevCount = getGuestCheckedInCount(latestTarget);
+    const prevTimes = getGuestArrivalTimes(latestTarget);
+    const remaining = maxCap - prevCount;
     const checkInTime = new Date().toLocaleTimeString();
 
-    if (target.checkedIn) {
+    if (remaining <= 0) {
       playFeedbackSound('duplicate');
       setScanResult({
         status: 'duplicate',
-        guestId: target.id,
-        guestName: target.name,
-        cardType: target.cardType,
-        companions: target.rsvpGuestsCount,
-        time: target.checkedInTime || checkInTime
+        guestId: latestTarget.id,
+        guestName: latestTarget.name,
+        cardType: latestTarget.cardType,
+        companions: latestTarget.rsvpGuestsCount,
+        totalAdmitted: prevCount,
+        maxCapacity: maxCap,
+        arrivalTimes: prevTimes,
+        time: prevTimes.slice(-1)[0] || latestTarget.checkedInTime || checkInTime
       });
       setTimeout(() => {
         isProcessingRef.current = false;
       }, 1000);
+    } else if (remaining > 1) {
+      // Multi-guest card (e.g. DOUBLE 0/2): pause scanner and ask how many guests are entering now
+      playFeedbackSound('prompt');
+      setPendingDoubleGuest({
+        target: latestTarget,
+        currentCount: prevCount,
+        maxCap
+      });
     } else {
-      // Mark as checked in
-      const updated = guestsRef.current.map(g => {
-        if (g.id === target.id) {
-          return {
-            ...g,
-            checkedIn: true,
-            checkedInTime: checkInTime
-          };
-        }
-        return g;
-      });
-
-      const isCurrentlyOffline = !isOnline || forceOffline;
-
-      if (isCurrentlyOffline) {
-        // Queue it for later sync
-        setPendingSyncQueue(prev => {
-          const exists = prev.some(item => item.guestId === target.id);
-          if (exists) return prev;
-          return [...prev, { guestId: target.id, checkedInTime: checkInTime }];
-        });
-
-        // Update local React state, skip saving on server
-        onUpdateGuests(updated, `Amethibitisha ushiriki mlangoni nje ya mtandao (Offline Checked-in Guest): ${target.name}`, true);
-      } else {
-        // Save to Firestore server immediately
-        onUpdateGuests(updated, `Amethibitisha ushiriki mlangoni (Checked-in Guest): ${target.name}`, false);
-      }
-
-      // Add to recent scans list (keep unique, limit to 5, newest first)
-      setRecentScans(prev => {
-        const filtered = prev.filter(item => item.id !== target.id);
-        return [
-          { id: target.id, name: target.name, time: checkInTime, cardType: target.cardType },
-          ...filtered
-        ].slice(0, 5);
-      });
-
-      playFeedbackSound('success');
-      setScanResult({
-        status: 'success',
-        guestId: target.id,
-        guestName: target.name,
-        cardType: target.cardType,
-        companions: target.rsvpGuestsCount,
-        time: checkInTime,
-        isOfflineSaved: isCurrentlyOffline
-      });
-
-      setTimeout(() => {
-        isProcessingRef.current = false;
-      }, 1000);
+      // Single card (0/1) or final remaining person on a DOUBLE card (1/2 -> 2/2)
+      completeGuestCheckIn(latestTarget, 1);
     }
   };
 
@@ -536,7 +837,9 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
       ...g,
       checkedIn: false,
       checkedInTime: undefined,
-      guestPhotoUrl: undefined // optionally clear photos, maybe not needed, but good measure
+      checkedInCount: 0,
+      checkedInTimes: [],
+      guestPhotoUrl: undefined
     }));
     onUpdateGuests(updated, isEn ? 'Reset all check-in counts to 0' : 'Rudisha namba ya walioingia kuwa 0');
     setShowResetConfirm(false);
@@ -1055,7 +1358,12 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
       return g;
     });
     
-    onUpdateGuests(updated, `Amesajili picha ya mgeni mlangoni (Saved Guest Photo): ${photoGuest.name}`);
+    if (onScannerCheckIn) {
+      onUpdateGuests(updated, `Photo: ${photoGuest.name}`, true);
+      onScannerCheckIn(photoGuest.id, { photoUrl: snapImage }).catch(() => {});
+    } else {
+      onUpdateGuests(updated, `Amesajili picha ya mgeni mlangoni (Saved Guest Photo): ${photoGuest.name}`);
+    }
 
     if (snapStream) {
       snapStream.getTracks().forEach(t => t.stop());
@@ -1075,18 +1383,27 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
       }
       return g;
     });
-    onUpdateGuests(updated, `Amefuta picha ya mgeni (Removed Guest Photo): ${target ? target.name : 'Unknown'}`);
+    if (onScannerCheckIn) {
+      onUpdateGuests(updated, `Remove Photo`, true);
+      onScannerCheckIn(guestId, { photoUrl: '' }).catch(() => {});
+    } else {
+      onUpdateGuests(updated, `Amefuta picha ya mgeni (Removed Guest Photo): ${target ? target.name : 'Unknown'}`);
+    }
   };
 
   // Stats
-  const countCheckedIn = guests.filter(g => g.checkedIn).length;
-  const countCheckedInSeats = guests.filter(g => g.checkedIn).reduce((sum, g) => sum + (g.rsvpGuestsCount || 1), 0);
+  const countCheckedIn = guests.filter(g => getGuestCheckedInCount(g) > 0).length;
+  const countCheckedInSeats = guests.reduce((sum, g) => sum + getGuestCheckedInCount(g), 0);
   
   const countConfirmedGuests = guests.filter(g => g.rsvpStatus === 'Atahudhuria').length;
-  const countConfirmedSeats = guests.filter(g => g.rsvpStatus === 'Atahudhuria').reduce((sum, g) => sum + (g.rsvpGuestsCount || 1), 0);
+  const countConfirmedSeats = guests.filter(g => g.rsvpStatus === 'Atahudhuria').reduce((sum, g) => sum + (g.rsvpGuestsCount || getCardMaxCapacity(g)), 0);
 
-  const countPendingGuests = guests.filter(g => g.rsvpStatus === 'Atahudhuria' && !g.checkedIn).length;
-  const countPendingSeats = guests.filter(g => g.rsvpStatus === 'Atahudhuria' && !g.checkedIn).reduce((sum, g) => sum + (g.rsvpGuestsCount || 1), 0);
+  const countPendingGuests = guests.filter(g => g.rsvpStatus === 'Atahudhuria' && getGuestCheckedInCount(g) < getCardMaxCapacity(g)).length;
+  const countPendingSeats = guests.filter(g => g.rsvpStatus === 'Atahudhuria').reduce((sum, g) => {
+    const expected = g.rsvpGuestsCount || getCardMaxCapacity(g);
+    const arrived = getGuestCheckedInCount(g);
+    return sum + Math.max(0, expected - arrived);
+  }, 0);
 
   // Confirmed are those who RSVP'd yes (Atahudhuria) or all guests in draft list
   const countRsvped = countConfirmedGuests || guests.length;
@@ -1095,18 +1412,20 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
     return guests.filter(g => {
       const matchesSearch = g.name.toLowerCase().includes(listSearch.toLowerCase()) || 
                            (g.code || '').toLowerCase().includes(listSearch.toLowerCase());
+      const checkedCount = getGuestCheckedInCount(g);
+      const maxCap = getCardMaxCapacity(g);
       
       const matchesFilter = listFilter === 'all' ? true :
-                           listFilter === 'checked-in' ? g.checkedIn :
+                           listFilter === 'checked-in' ? checkedCount > 0 :
                            listFilter === 'confirmed' ? g.rsvpStatus === 'Atahudhuria' :
-                           listFilter === 'pending' ? (g.rsvpStatus === 'Atahudhuria' && !g.checkedIn) :
-                           !g.checkedIn;
+                           listFilter === 'pending' ? (g.rsvpStatus === 'Atahudhuria' && checkedCount < maxCap) :
+                           checkedCount === 0;
                            
       return matchesSearch && matchesFilter;
     }).sort((a,b) => {
       if (listFilter === 'checked-in') {
-        const timeA = a.checkedInTime || '';
-        const timeB = b.checkedInTime || '';
+        const timeA = getGuestArrivalTimes(a).slice(-1)[0] || a.checkedInTime || '';
+        const timeB = getGuestArrivalTimes(b).slice(-1)[0] || b.checkedInTime || '';
         return timeB.localeCompare(timeA); // reverse chrono for checked in
       }
       return (a.name || '').localeCompare(b.name || '');
@@ -1125,86 +1444,269 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
   );
 
   return (
-    <div className="backdrop-blur-xl bg-white/5 border border-white/10 rounded-[1.75rem] p-6 sm:p-8 space-y-6 font-sans text-xs text-white" id="qr-scanner-container">
+    <div className="backdrop-blur-xl bg-white/5 border border-white/10 rounded-[1.5rem] sm:rounded-[1.75rem] p-3.5 sm:p-8 space-y-3.5 sm:space-y-6 font-sans text-xs text-white" id="qr-scanner-container">
       
       {/* Header and top tools */}
-      <div className="border-b border-white/10 pb-5">
-        <h2 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
-          <QrCode className="w-5 h-5 text-blue-400 animate-[pulse_2s_infinite]" />
+      <div className="border-b border-white/10 pb-3 sm:pb-5">
+        <h2 className="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
+          <QrCode className="w-5 h-5 text-blue-400 animate-[pulse_2s_infinite] shrink-0" />
           <span>{isEn ? 'Gate Guest Check-in (QR Scanner & Verification)' : 'Kagua Wageni Mlangoni (QR Scanner & Check-in)'}</span>
         </h2>
-        <p className="text-slate-350 mt-0.5">
+        <p className="text-slate-300 mt-0.5 text-[11px] sm:text-xs">
           {isEn 
             ? 'Guest hospitality and validation terminal. Scan card QR codes to verify admissions on event day or lookup by name.' 
             : 'Kurasa ya kukaribisha wageni. Skani kadi namba ya QR kuzuia uingiaji haramu siku ya tukio au kagua kwa majina.'}
         </p>
 
-        {/* Scanner Access Sharing Console (Only visible to admin) */}
+        {/* Hardened Scanner + Scoped RSVP Access Console (Only visible to admin) */}
         {!isReadOnlyScanner && !isStandaloneOnly && (
-          <div className="mt-5 bg-blue-500/10 border border-blue-500/20 rounded-2xl p-4 space-y-3">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="mt-5 bg-gradient-to-br from-blue-950/50 via-slate-900/70 to-indigo-950/40 border border-blue-500/30 rounded-2xl p-5 space-y-4 shadow-lg">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/10 pb-3">
               <div>
-                <h4 className="font-bold text-blue-300 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400 animate-pulse" />
-                  <span>{isEn ? 'Share Scanner-Only Access Link' : 'Shiriki Kipengele cha Kuskani Pekee (Scanner-Only Access)'}</span>
+                <h4 className="font-bold text-blue-300 text-xs uppercase tracking-wider flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>{isEn ? 'Protected Gate Scanner & RSVP Access Links' : 'Link Salama za Kuscan & RSVP Mlangoni (Ulinzi Mkali)'}</span>
                 </h4>
-                <p className="text-[10px] text-slate-300 mt-1 leading-normal">
-                  {isEn 
-                    ? 'Want to grant a gatekeeper or usher exclusive access to scan cards without disclosing sensitive event dashboards? Share the direct link or copy details below:' 
-                    : 'Je, unataka kumpa mtu mwingine au mlinzi mlangoni uwezo wa kuskani kadi TU bila kuona taarifa nyingine za mfumo? Mpe kiungo maalum hapa chini au nenosiri lake la kuingia:'}
+                <p className="text-[10.5px] text-slate-300 mt-1 leading-relaxed">
+                  {isEn
+                    ? 'Generate an encrypted, revocable gate link with optional PIN lock, guest phone privacy masking, and scoped RSVP permissions. Gatekeepers never see owner profiles, other events, or financial data.'
+                    : 'Tengeneza link yenye token ya siri ya kiwango cha juu (na PIN ya ulinzi ukipenda). Msimamizi wa mlango ataona sherehe hii TU, namba za simu za wageni zitafichwa (0712***730), na hataona taarifa za akaunti yako, michango, au sherehe nyingine.'}
                 </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const link = `${window.location.origin}/?scan_mode=true&event_id=${encodeURIComponent(event.id)}&username=scanner&password=${encodeURIComponent(event.id)}`;
-                    navigator.clipboard.writeText(link);
-                    setCopiedLink(true);
-                    setTimeout(() => setCopiedLink(false), 2000);
-                  }}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold transition flex items-center gap-1.5 select-none cursor-pointer text-[10px]"
-                >
-                  <Globe className="w-3.5 h-3.5 text-blue-200" />
-                  <span>{copiedLink ? (isEn ? 'Copied! ✓' : 'Kimekopwa! ✓') : (isEn ? 'Copy Direct Link 🔗' : 'Kopi Kiungo 🔗')}</span>
-                </button>
-              </div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold shrink-0 self-start">
+                <Lock className="w-3 h-3" />
+                <span>{isEn ? 'Zero-Leak Isolation' : 'Usiri & Ulinzi Mkali'}</span>
+              </span>
             </div>
 
-            <div className="pt-2 border-t border-blue-500/15 grid grid-cols-1 md:grid-cols-2 gap-4 text-[10px] font-mono text-slate-300">
-              <div className="bg-slate-900/60 p-2.5 rounded-xl border border-white/5 space-y-1">
-                <p className="text-[8px] text-slate-400 uppercase font-bold tracking-widest">{isEn ? 'Method 1: Direct Link (Recommended)' : 'Njia ya 1: Direct Link (Urahisi Zaidi)'}</p>
-                <p className="text-slate-300 truncate select-all">{`${window.location.origin}/?scan_mode=true&event_id=${event.id}&username=scanner&password=${event.id}`}</p>
-                <p className="text-[9px] text-slate-400 italic font-sans">{isEn ? 'Loads the login page with username and password already pre-filled!' : 'Inafungua ukurasa wa kuingia (Login) ukiwa na jina la mtumiaji na nenosiri vikiwa tayari vimejazwa!'}</p>
+            {/* Creation Form */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              <div className="md:col-span-4 space-y-1">
+                <label className="text-[10px] font-bold text-slate-300 block">
+                  {isEn ? 'Gate / Usher Label' : 'Jina la Kituo / Mhusika'}
+                </label>
+                <input
+                  type="text"
+                  value={newLinkLabel}
+                  onChange={(e) => setNewLinkLabel(e.target.value)}
+                  placeholder="Mfano: Mlango Mkuu / Kamati ya Mapokezi"
+                  className="w-full bg-[#050b18] border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
               </div>
-              <div className="bg-slate-900/60 p-2.5 rounded-xl border border-white/5 space-y-1">
-                <p className="text-[8px] text-slate-400 uppercase font-bold tracking-widest">{isEn ? 'Method 2: Manual Portal Login' : 'Njia ya 2: Kuingia kwa Mikono (Manual Login)'}</p>
-                <p className="text-slate-300 leading-normal">
-                  • {isEn ? 'Username' : 'Jina la Mtumiaji'}: <span className="text-white font-bold bg-white/10 px-1.5 py-0.2 rounded border border-white/5">scanner</span><br />
-                  • {isEn ? 'Password (Event ID)' : 'Nenosiri (Event ID)'}: <span className="text-white font-bold bg-white/10 px-1.5 py-0.2 rounded border border-white/5 select-all">{event.id}</span>
-                </p>
-                <div className="flex justify-between items-center mt-1">
-                  <p className="text-[9px] text-slate-400 italic font-sans">{isEn ? 'Use these credentials on the welcome page.' : 'Anaweza kuandika hivi kwenye ukurasa wa Ingia (Login).'}</p>
+
+              <div className="md:col-span-4 space-y-1">
+                <label className="text-[10px] font-bold text-slate-300 block">
+                  {isEn ? 'Access Permissions' : 'Ruhusa za Link Hii'}
+                </label>
+                <select
+                  value={newLinkMode}
+                  onChange={(e) => setNewLinkMode(e.target.value as any)}
+                  className="w-full bg-[#050b18] border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                >
+                  <option value="scan_only" className="bg-[#050b18]">{isEn ? 'QR Scanner Only' : 'Skani QR Pekee (Bila RSVP)'}</option>
+                  <option value="scan_rsvp_read" className="bg-[#050b18]">{isEn ? 'QR Scanner + RSVP (View Only)' : 'Skani QR + Soma RSVP Tu (Pendekezwa)'}</option>
+                  <option value="scan_rsvp_edit" className="bg-[#050b18]">{isEn ? 'QR Scanner + RSVP (View & Edit)' : 'Skani QR + RSVP (Soma na Badilisha)'}</option>
+                </select>
+              </div>
+
+              <div className="md:col-span-2 space-y-1">
+                <label className="text-[10px] font-bold text-slate-300 block">
+                  {isEn ? 'Gate PIN (Recommended)' : 'PIN ya Mlangoni (Hiari)'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showNewPin ? 'text' : 'password'}
+                    value={newLinkPin}
+                    onChange={(e) => setNewLinkPin(e.target.value)}
+                    placeholder="Mfano: 4829"
+                    maxLength={16}
+                    className="w-full bg-[#050b18] border border-white/15 rounded-xl px-3 py-2 pr-8 text-xs font-mono text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
                   <button
                     type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(event.id);
-                      setCopiedCode(true);
-                      setTimeout(() => setCopiedCode(false), 2000);
-                    }}
-                    className="text-blue-400 hover:text-blue-300 text-[9px] font-bold cursor-pointer"
+                    onClick={() => setShowNewPin(!showNewPin)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
                   >
-                    {copiedCode ? (isEn ? 'Copied!' : 'Ilikopwas!') : (isEn ? 'Copy ID' : 'Kopi ID')}
+                    {showNewPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
                 </div>
               </div>
+
+              <div className="md:col-span-2 space-y-1">
+                <label className="text-[10px] font-bold text-slate-300 block">
+                  {isEn ? 'Expires After' : 'Muda wa Kuisha'}
+                </label>
+                <select
+                  value={newLinkExpiryHours}
+                  onChange={(e) => setNewLinkExpiryHours(e.target.value)}
+                  className="w-full bg-[#050b18] border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                >
+                  <option value="24" className="bg-[#050b18]">{isEn ? '24 Hours' : 'Masaa 24'}</option>
+                  <option value="48" className="bg-[#050b18]">{isEn ? '48 Hours' : 'Masaa 48'}</option>
+                  <option value="168" className="bg-[#050b18]">{isEn ? '7 Days' : 'Siku 7'}</option>
+                  <option value="0" className="bg-[#050b18]">{isEn ? 'No Expiry' : 'Mpaka Izimwe'}</option>
+                </select>
+              </div>
             </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={newLinkMaskPhones}
+                  onChange={(e) => setNewLinkMaskPhones(e.target.checked)}
+                  className="rounded border-white/20 bg-[#050b18] text-blue-500 focus:ring-blue-500"
+                />
+                <span>
+                  {isEn
+                    ? 'Hide full guest phone numbers (show 0712***730 only for privacy)'
+                    : 'Ficha namba kamili za simu za wageni (onyesha 0712***730 kulinda usiri wao)'}
+                </span>
+              </label>
+
+              <button
+                type="button"
+                onClick={handleCreateSecureLink}
+                disabled={creatingLink}
+                className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 text-white rounded-xl font-bold transition flex items-center justify-center gap-2 cursor-pointer text-xs shadow-md shrink-0"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>
+                  {creatingLink
+                    ? (isEn ? 'Generating...' : 'Inatengeneza...')
+                    : (isEn ? 'Generate Protected Link 🔒' : 'Tengeneza Link Salama 🔒')}
+                </span>
+              </button>
+            </div>
+
+            {linkConsoleError && (
+              <div className="bg-rose-500/15 border border-rose-500/30 text-rose-300 px-3 py-2 rounded-xl text-[11px] font-semibold">
+                {linkConsoleError}
+              </div>
+            )}
+
+            {/* Newly Generated One-Time Copy Banner */}
+            {generatedLinkResult && (
+              <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-xl p-3.5 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      {isEn
+                        ? `Secure Link Ready for "${generatedLinkResult.label}" — Copy now (kept secret on server)`
+                        : `Link Salama Ipo Tayari (${generatedLinkResult.label}) — Nakili sasa hivi`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(generatedLinkResult.url);
+                        setCopiedLink(true);
+                        setTimeout(() => setCopiedLink(false), 2000);
+                      }}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>{copiedLink ? (isEn ? 'Copied! ✓' : 'Imekopwa! ✓') : (isEn ? 'Copy Link' : 'Kopi Link')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rsvpLabel = generatedLinkResult.allowRsvp
+                          ? (generatedLinkResult.allowRsvpEdit ? 'Skani QR + RSVP (Soma & Hariri)' : 'Skani QR + Soma RSVP')
+                          : 'Skani QR Pekee';
+                        const pinLine = generatedLinkResult.pinUsed ? `\nPIN ya Mlangoni: ${generatedLinkResult.pinUsed}` : '';
+                        const msg = `Kituo cha Uhakiki Mlangoni - ${event.name}\nKituo: ${generatedLinkResult.label}\nRuhusa: ${rsvpLabel}${pinLine}\n\nFungua link hii salama:\n${generatedLinkResult.url}`;
+                        navigator.clipboard.writeText(msg);
+                        setCopiedInviteMsg(true);
+                        setTimeout(() => setCopiedInviteMsg(false), 2500);
+                      }}
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Globe className="w-3 h-3" />
+                      <span>{copiedInviteMsg ? (isEn ? 'Message Copied! ✓' : 'Ujumbe Umekopwa! ✓') : (isEn ? 'Copy WhatsApp Instructions' : 'Kopi Maelezo ya WhatsApp')}</span>
+                    </button>
+                  </div>
+                </div>
+                <p className="font-mono text-[10px] text-slate-200 bg-black/40 border border-white/10 rounded-lg px-2.5 py-2 break-all select-all">
+                  {generatedLinkResult.url}
+                </p>
+              </div>
+            )}
+
+            {/* Existing Active / Revoked Links Table */}
+            {(linksLoading || scannerLinks.length > 0) && (
+              <div className="pt-2 border-t border-white/10 space-y-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {isEn ? `Issued Gate Links (${scannerLinks.length})` : `Link Zilizotolewa (${scannerLinks.length})`}
+                </p>
+                {linksLoading ? (
+                  <p className="text-[10px] text-slate-400 italic">{isEn ? 'Loading links...' : 'Inapakia orodha ya link...'}</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                    {scannerLinks.map(l => {
+                      const isExpired = l.expiresAt ? new Date(l.expiresAt).getTime() <= Date.now() : false;
+                      const isActive = !l.revoked && !isExpired;
+                      return (
+                        <div key={l.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#050b18]/70 border border-white/10 rounded-xl px-3 py-2 text-[10px]">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`w-2 h-2 rounded-full ${isActive ? 'bg-emerald-400' : 'bg-rose-500'}`} />
+                            <span className="font-bold text-white">{l.label}</span>
+                            <span className="px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/20 font-semibold">
+                              {l.allowRsvp ? (l.allowRsvpEdit ? 'Skani + RSVP (Kamili)' : 'Skani + RSVP (Soma Tu)') : 'Skani Pekee'}
+                            </span>
+                            {l.hasPin && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/20 font-bold">
+                                🔒 PIN
+                              </span>
+                            )}
+                            {l.maskPhones && (
+                              <span className="px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
+                                Simu Zimefichwa
+                              </span>
+                            )}
+                            <span className="text-slate-400 font-mono">
+                              Skani: {l.scanCount}
+                            </span>
+                            {!isActive && (
+                              <span className="text-rose-400 font-bold uppercase">
+                                {l.revoked ? 'Imezimwa' : 'Muda Umeisha'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isActive && (
+                              <button
+                                type="button"
+                                onClick={() => handleRevokeLink(l.id)}
+                                className="px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-lg font-bold cursor-pointer transition"
+                              >
+                                {isEn ? 'Revoke' : 'Zima Link'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteLink(l.id)}
+                              className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg cursor-pointer transition"
+                              title={isEn ? 'Delete permanently' : 'Futa kabisa'}
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {/* Offline Verification & Connection Sync Bar */}
-      <div className="bg-slate-900/60 border border-white/10 rounded-2xl p-4 flex flex-col md:flex-row items-center justify-between gap-4">
+      <div className="bg-slate-900/60 border border-white/10 rounded-2xl p-3 sm:p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5 sm:gap-4">
         <div className="flex items-center gap-3">
           <div className="relative">
             <span className="flex h-3 w-3 relative">
@@ -1273,11 +1775,11 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
       </div>
 
       {/* Tabs & Export Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex bg-[#050b18]/60 p-1 rounded-xl border border-white/10 w-full sm:max-w-md text-xs font-semibold">
+      <div className={`${isStandaloneOnly ? 'hidden md:flex' : 'flex'} flex-col sm:flex-row sm:items-center sm:justify-between gap-4`}>
+        <div className={`flex bg-[#050b18]/60 p-1 rounded-xl border border-white/10 w-full ${isStandaloneOnly && scannerPermissions?.allowRsvp ? 'sm:max-w-xl' : 'sm:max-w-md'} text-xs font-semibold`}>
           <button
             onClick={() => setActiveTab('scanner')}
-            className={`flex-1 py-1.5 rounded-lg text-center transition cursor-pointer font-bold ${
+            className={`flex-1 py-1.5 px-2 rounded-lg text-center transition cursor-pointer font-bold ${
               activeTab === 'scanner' ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -1285,15 +1787,25 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
           </button>
           <button
             onClick={() => setActiveTab('list')}
-            className={`flex-1 py-1.5 rounded-lg text-center transition cursor-pointer font-bold ${
+            className={`flex-1 py-1.5 px-2 rounded-lg text-center transition cursor-pointer font-bold ${
               activeTab === 'list' ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
             {isEn ? 'Guests & Check-in' : 'Wageni & Hakiki'} ({countConfirmedGuests})
           </button>
+          {isStandaloneOnly && scannerPermissions?.allowRsvp && (
+            <button
+              onClick={() => setActiveTab('rsvp')}
+              className={`flex-1 py-1.5 px-2 rounded-lg text-center transition cursor-pointer font-bold ${
+                activeTab === 'rsvp' ? 'bg-gradient-to-r from-emerald-600 to-blue-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {isEn ? 'RSVP Responses' : 'Majibu ya RSVP'}
+            </button>
+          )}
           <button
             onClick={() => setActiveTab('logs')}
-            className={`flex-1 py-1.5 rounded-lg text-center transition cursor-pointer font-bold ${
+            className={`flex-1 py-1.5 px-2 rounded-lg text-center transition cursor-pointer font-bold ${
               activeTab === 'logs' ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -1301,26 +1813,38 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
           </button>
         </div>
 
-        {/* Export Button */}
-        <button
-          type="button"
-          onClick={handleExportCheckedInCsv}
-          disabled={countCheckedIn === 0}
-          className="flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600/10 hover:bg-emerald-600/20 disabled:bg-white/5 border border-emerald-500/20 hover:border-emerald-500/40 disabled:border-white/5 text-emerald-300 disabled:text-slate-500 font-bold rounded-xl transition cursor-pointer disabled:cursor-not-allowed text-[11px]"
-          title={countCheckedIn === 0 ? (isEn ? "The checked-in list is currently empty" : "Orodha ya walioingia iko wazi kwa sasa") : (isEn ? "Download entire checked-in list as CSV" : "Pakua orodha nzima ya walioingia katika CSV")}
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>{isEn ? 'Download Checked-in' : 'Pakua Walioingia'} ({countCheckedIn}) - CSV</span>
-        </button>
+        {/* Export Button (Admin mode only to prevent bulk guest data exfiltration from Gate Portal) */}
+        {!isStandaloneOnly && (
+          <button
+            type="button"
+            onClick={handleExportCheckedInCsv}
+            disabled={countCheckedIn === 0}
+            className="flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600/10 hover:bg-emerald-600/20 disabled:bg-white/5 border border-emerald-500/20 hover:border-emerald-500/40 disabled:border-white/5 text-emerald-300 disabled:text-slate-500 font-bold rounded-xl transition cursor-pointer disabled:cursor-not-allowed text-[11px]"
+            title={countCheckedIn === 0 ? (isEn ? "The checked-in list is currently empty" : "Orodha ya walioingia iko wazi kwa sasa") : (isEn ? "Download entire checked-in list as CSV" : "Pakua orodha nzima ya walioingia katika CSV")}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{isEn ? 'Download Checked-in' : 'Pakua Walioingia'} ({countCheckedIn}) - CSV</span>
+          </button>
+        )}
       </div>
 
-      {activeTab === 'scanner' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {activeTab === 'rsvp' && isStandaloneOnly && scannerPermissions?.allowRsvp ? (
+        <RSVPResponses
+          event={event}
+          guests={guests}
+          onUpdateGuests={onUpdateGuests}
+          onNext={() => setActiveTab('scanner')}
+          isScannerPortal={true}
+          allowRsvpEdit={!!scannerPermissions.allowRsvpEdit}
+          onScannerRsvpUpdate={onScannerRsvpUpdate}
+        />
+      ) : activeTab === 'scanner' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
           
-          {/* Left Area: Viewfinder design with moving laser (4 Cols) */}
-          <div className="lg:col-span-4 flex flex-col items-center space-y-4 w-full">
+          {/* Left Area: Compact Viewfinder + Manual Code Recovery on ONE screen (5 Cols) */}
+          <div className="lg:col-span-5 flex flex-col items-stretch space-y-3 w-full">
             
-            <div className="relative w-full max-w-sm aspect-[4/5] min-h-[450px] border-4 border-white/15 rounded-3xl overflow-hidden bg-slate-950/80 shadow-2xl flex items-center justify-center p-3">
+            <div className="relative w-full h-[215px] sm:h-[245px] border-2 sm:border-4 border-white/15 rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-950/80 shadow-2xl flex items-center justify-center p-2.5">
               
               {/* Hidden analysis canvas */}
               <canvas ref={scanCanvasRef} className="hidden" />
@@ -1622,21 +2146,54 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
-                    className={`absolute inset-0 p-6 flex flex-col justify-center items-center text-center text-white z-20 backdrop-blur-md ${
+                    className={`absolute inset-0 p-3.5 sm:p-4 flex flex-col justify-center items-center text-center text-white z-20 backdrop-blur-md overflow-y-auto ${
                       scanResult.status === 'success' ? 'bg-emerald-600/95' :
                       scanResult.status === 'duplicate' ? 'bg-amber-600/95 shadow-[inset_0_0_40px_rgba(245,158,11,0.5)]' :
                       'bg-red-600/95 text-rose-100'
                     }`}
                   >
                     {scanResult.status === 'success' && (
-                      <div className="space-y-2 flex flex-col items-center w-full">
-                        <CheckCircle className="w-12 h-12 text-white animate-bounce" />
-                        <h4 className="font-bold text-lg leading-tight uppercase font-sans">{isEn ? 'Guest Admitted!' : 'Mgeni Amekubaliwa!'}</h4>
+                      <div className="space-y-2 flex flex-col items-center w-full overflow-y-auto max-h-full">
+                        <CheckCircle className="w-11 h-11 text-white animate-bounce shrink-0" />
+                        <h4 className="font-bold text-base sm:text-lg leading-tight uppercase font-sans">{isEn ? 'Guest Admitted!' : 'Mgeni Amekubaliwa!'}</h4>
                         <div className="text-xs space-y-1 font-sans w-full">
-                          <p className="font-bold text-sm bg-black/20 px-3 py-1.5 rounded-full inline-block mb-1">{scanResult.guestName}</p>
+                          <p className="font-bold text-sm bg-black/20 px-3 py-1 rounded-full inline-block mb-1">{scanResult.guestName}</p>
                           <p>{isEn ? 'Card Type:' : 'Aina ya Kadi:'} <strong>{scanResult.cardType}</strong></p>
-                          <p>{isEn ? 'Allowed to enter:' : 'Wanaoruhusiwa Kuingia:'} <strong>{scanResult.companions || (scanResult.cardType === 'DOUBLE' ? 2 : 1)}</strong></p>
-                          <p className="italic text-[10px] text-emerald-100 font-mono mt-1">{isEn ? 'Time:' : 'Saa:'} {scanResult.time}</p>
+
+                          {scanResult.maxCapacity && scanResult.maxCapacity > 1 ? (
+                            <div className="mt-1.5 space-y-1">
+                              <p className="font-extrabold text-sm bg-black/30 px-3 py-1 rounded-xl inline-block border border-white/20">
+                                {isEn
+                                  ? `Admitted: ${scanResult.totalAdmitted}/${scanResult.maxCapacity} Guests`
+                                  : `Wameingia: ${scanResult.totalAdmitted}/${scanResult.maxCapacity} Watu`}
+                              </p>
+                              {(scanResult.totalAdmitted || 0) < scanResult.maxCapacity ? (
+                                <p className="bg-amber-400/25 border border-amber-300/40 text-amber-100 px-2.5 py-1.5 rounded-xl text-[10.5px] font-bold leading-snug">
+                                  {isEn
+                                    ? `Remaining ${scanResult.maxCapacity - (scanResult.totalAdmitted || 0)} guest can be scanned later!`
+                                    : `Amebaki mtu ${scanResult.maxCapacity - (scanResult.totalAdmitted || 0)} — kadi inaweza kuskaniwa tena akifika!`}
+                                </p>
+                              ) : (
+                                <p className="bg-black/25 text-emerald-100 px-2.5 py-1 rounded-lg text-[10px] font-bold">
+                                  {isEn
+                                    ? `Card Complete (${scanResult.totalAdmitted}/${scanResult.maxCapacity})`
+                                    : `Kadi Imekamilika (${scanResult.totalAdmitted}/${scanResult.maxCapacity}) ✓`}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <p>{isEn ? 'Allowed to enter:' : 'Wanaoruhusiwa Kuingia:'} <strong>{scanResult.companions || 1}</strong></p>
+                          )}
+
+                          {scanResult.arrivalTimes && scanResult.arrivalTimes.length > 1 ? (
+                            <div className="text-[10px] text-emerald-100 font-mono bg-black/20 rounded-lg p-1.5 space-y-0.5 mt-1">
+                              {scanResult.arrivalTimes.map((tm, idx) => (
+                                <p key={idx}>Scan #{idx + 1}: {tm}</p>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="italic text-[10px] text-emerald-100 font-mono mt-1">{isEn ? 'Time:' : 'Saa:'} {scanResult.time}</p>
+                          )}
 
                           {scanResult.isOfflineSaved && (
                             <div className="bg-amber-500/20 text-amber-200 border border-amber-500/30 px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1.5 text-[10px] mt-2 select-none justify-center animate-pulse">
@@ -1651,13 +2208,13 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                           <div className="flex flex-wrap gap-2 justify-center py-2 mt-2 border-t border-white/20 text-[10px] bg-black/10 rounded-lg w-full">
                             <span className="w-full font-bold mb-1">{isEn ? 'Total Checked-in:' : 'Jumla ya Waliokwisha Ingia:'}</span>
                             {['SINGLE', 'DOUBLE', 'VIP', 'VVIP'].map(t => {
-                               const c = guests.filter(g => g.checkedIn && g.cardType === t).length;
+                               const c = guests.filter(g => getGuestCheckedInCount(g) > 0 && g.cardType === t).length;
                                if (c === 0) return null;
                                return <span key={t} className="bg-black/30 px-2 py-0.5 rounded">{t}: {c}</span>
                             })}
                           </div>
                         </div>
-                        <div className="pt-2 flex flex-col items-center gap-2">
+                        <div className="pt-1 flex flex-col items-center gap-2">
                           <button
                             type="button"
                             onClick={() => {
@@ -1665,6 +2222,8 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                               if (gst) {
                                 if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
                                 setScanResult(null);
+                                isProcessingRef.current = false;
+                                lockCodeRef.current = null;
                                 setPhotoGuest(gst);
                               }
                             }}
@@ -1678,18 +2237,34 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                     )}
 
                     {scanResult.status === 'duplicate' && (
-                      <div className="space-y-2 p-1 flex flex-col items-center w-full">
-                        <AlertTriangle className="w-12 h-12 text-yellow-300 animate-pulse" />
-                        <h4 className="font-bold text-base leading-tight uppercase font-sans text-yellow-200">{isEn ? 'CARD ALREADY USED!' : 'KADI ISHATUMIWA! DIAL UP'}</h4>
+                      <div className="space-y-2 p-1 flex flex-col items-center w-full overflow-y-auto max-h-full">
+                        <AlertTriangle className="w-11 h-11 text-yellow-300 animate-pulse shrink-0" />
+                        <h4 className="font-bold text-base leading-tight uppercase font-sans text-yellow-200">
+                          {scanResult.maxCapacity && scanResult.maxCapacity > 1
+                            ? (isEn ? `ALL ${scanResult.totalAdmitted}/${scanResult.maxCapacity} ALREADY ENTERED!` : `WOTE ${scanResult.totalAdmitted}/${scanResult.maxCapacity} WAMESHAINGIA!`)
+                            : (isEn ? 'CARD ALREADY USED!' : 'KADI ISHATUMIWA!')}
+                        </h4>
                         <div className="text-[10px] space-y-1 font-sans leading-normal w-full">
                           <p className="font-bold text-xs bg-black/30 px-3 py-1 rounded-full inline-block mb-1 text-white">{scanResult.guestName}</p>
-                          <p className="text-slate-100">{isEn ? 'This card has already been scanned before and is used!' : 'Kadi hii imeshapitia skana hapo mbeleni na imetumika tayari!'}</p>
-                          <p className="font-semibold text-yellow-200">{isEn ? 'Time of first scan:' : 'Saa ya skan ya kwanza:'} {scanResult.time}</p>
+                          <p className="text-slate-100">
+                            {scanResult.maxCapacity && scanResult.maxCapacity > 1
+                              ? (isEn ? 'This card has reached full guest capacity and cannot admit anyone else!' : 'Kadi hii imeshakamilisha idadi ya wageni wote na hairuhusu kuingia tena!')
+                              : (isEn ? 'This card has already been scanned before and is used!' : 'Kadi hii imeshapitia skana hapo mbeleni na imetumika tayari!')}
+                          </p>
+                          {scanResult.arrivalTimes && scanResult.arrivalTimes.length > 0 ? (
+                            <div className="font-semibold text-yellow-200 bg-black/25 rounded-lg p-1.5 font-mono space-y-0.5">
+                              {scanResult.arrivalTimes.map((tm, idx) => (
+                                <p key={idx}>Scan #{idx + 1}: {tm}</p>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="font-semibold text-yellow-200">{isEn ? 'Time of first scan:' : 'Saa ya skan ya kwanza:'} {scanResult.time}</p>
+                          )}
                           
                           <div className="flex flex-wrap gap-2 justify-center py-2 mt-2 border-t border-white/20 text-[9px] bg-black/20 rounded-lg w-full">
                             <span className="w-full font-bold mb-1 text-yellow-200">{isEn ? 'Total Checked-in:' : 'Jumla ya Waliokwisha Ingia:'}</span>
                             {['SINGLE', 'DOUBLE', 'VIP', 'VVIP'].map(t => {
-                               const c = guests.filter(g => g.checkedIn && g.cardType === t).length;
+                               const c = guests.filter(g => getGuestCheckedInCount(g) > 0 && g.cardType === t).length;
                                if (c === 0) return null;
                                return <span key={t} className="bg-black/30 px-2 py-0.5 rounded text-white">{t}: {c}</span>
                             })}
@@ -1731,19 +2306,123 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
 
             </div>
 
+            {/* 2. Manual Code Check-in directly beneath compact camera display (both visible on one screen!) */}
+            <div className="w-full backdrop-blur-md bg-white/5 border border-white/10 rounded-2xl p-3.5 sm:p-4 space-y-2.5 shadow-xl">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-bold text-white flex items-center gap-1.5 text-xs">
+                  <Users className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{isEn ? 'Manual Check-in (Enter Guest Code)' : 'Uhakiki Bila Kadi (Weka Kodi)'}</span>
+                </h3>
+              </div>
+
+              <p className="text-slate-300 leading-snug text-[10.5px]">
+                {isEn
+                  ? <>Enter guest code (e.g. <strong className="text-white">KY-4509</strong>) to check in immediately.</>
+                  : <>Andika kodi ya mgeni hapa (mfano: <strong className="text-white">KY-4509</strong>) kumuingiza mlangoni.</>}
+              </p>
+
+              <form onSubmit={handleManualCodeCheckIn} className="space-y-2">
+                <label className="text-[9.5px] text-slate-400 font-mono font-bold block" htmlFor="manual-checkin-code-input">
+                  KODI YA UNIQUE YA MGENI (GUEST CODE)
+                </label>
+                <div className="flex gap-2">
+                  <input 
+                    id="manual-checkin-code-input"
+                    type="text"
+                    required
+                    placeholder="e.g. KY-4509"
+                    value={manualCode}
+                    onChange={(e) => setManualCode(e.target.value)}
+                    className="flex-1 min-w-0 bg-white/5 border border-white/15 rounded-xl px-3 py-2 text-white font-mono uppercase text-center focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    id="manual-code-submit-btn"
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition cursor-pointer text-xs shrink-0 active:scale-95"
+                  >
+                    {isEn ? 'Check-in' : 'Uhakiki Kadi'}
+                  </button>
+                </div>
+
+                {manualError && (
+                  <p className="text-[10px] text-rose-300 font-semibold animate-pulse">
+                    ⚠️ {manualError}
+                  </p>
+                )}
+              </form>
+            </div>
+
+          </div>
+
+          {/* Middle Area: Simulated Scanning Dropdown + Camera Fallback Tools (4 Cols) */}
+          <div className="lg:col-span-4 space-y-4 text-xs font-sans text-white w-full">
+            
+            {/* 3. Normal QR simulation scan picker (Picha ya 3) */}
+            <div className="backdrop-blur-md bg-white/5 border border-white/10 rounded-2xl p-4 sm:p-5 space-y-3.5">
+              <h3 className="font-bold text-white flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-purple-400 animate-pulse shrink-0" />
+                <span>{isEn ? 'Simulate / Test QR Code Scan' : 'Simulate / Jaribu QR Code Scan (Mlangoni)'}</span>
+              </h3>
+              
+              <p className="text-slate-300 leading-relaxed text-[11px]">
+                {isEn
+                  ? <>Select any guest from the list below and tap <strong className="text-white">"Complete QR Scan now"</strong> to test gate check-in.</>
+                  : <>Chagua mgeni yeyote kutoka kwenye orodha hapa chini, kisha bofya <strong className="text-white">"Kamilisha Skani ya QR sasa"</strong> ili kuiga kitendo cha skani mlangoni.</>}
+              </p>
+
+              {/* Selector dropdown */}
+              <div className="space-y-1">
+                <label className="font-bold text-slate-300 block mb-1" htmlFor="simulate-guest-scan-select">{isEn ? "Select Guest to Scan" : "Chagua Mgeni wa Kuskani"}</label>
+                <select
+                  id="simulate-guest-scan-select"
+                  value={selectedGuestSimId}
+                  onChange={(e) => setSelectedGuestSimId(e.target.value)}
+                  className="w-full border border-white/10 bg-[#050b18] text-white px-3 py-2.5 rounded-xl focus:outline-none text-xs"
+                >
+                  <option value="" className="bg-[#050b18] text-slate-400 font-sans">{isEn ? '-- Select guest here --' : '-- Chagua mgeni hapa --'}</option>
+                  {guests.map(g => {
+                    const maxCap = getCardMaxCapacity(g);
+                    const count = getGuestCheckedInCount(g);
+                    const statusText = count >= maxCap
+                      ? (isEn ? (maxCap > 1 ? `${count}/${maxCap} Full ✓` : 'Arrived ✓') : (maxCap > 1 ? `${count}/${maxCap} Kamili ✓` : 'Kashafika ✓'))
+                      : count > 0
+                        ? (isEn ? `${count}/${maxCap} Partial` : `${count}/${maxCap} Bado ${maxCap - count}`)
+                        : (isEn ? 'Pending' : 'Bado');
+                    return (
+                      <option key={g.id} value={g.id} className="bg-[#050b18] text-white">
+                        {g.name} ({g.cardType} - {statusText})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              {/* Trigger Button */}
+              <button
+                type="button"
+                id="scan-trigger-btn"
+                onClick={() => handleTriggerSimulatedScan(selectedGuestSimId)}
+                disabled={!selectedGuestSimId}
+                className="w-full py-3 bg-gradient-to-r from-blue-600 to-purple-600 hover:shadow-[0_0_15px_rgba(59,130,246,0.30)] text-white font-bold rounded-xl transition duration-150 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-400 disabled:border disabled:border-white/10 disabled:shadow-none disabled:cursor-not-allowed flex items-center justify-center space-x-1.5 shadow cursor-pointer text-xs"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{isEn ? 'Complete QR Scan now' : 'Kamilisha Skani ya QR sasa'}</span>
+              </button>
+            </div>
+
             {/* Fail-safe standard Image Picker decoder option */}
-            <div className="w-full max-w-xs bg-slate-900 border border-blue-500/30 rounded-2xl p-4.5 space-y-3 shadow-xl">
-              <div className="flex items-center gap-2 text-blue-350">
+            <div className="w-full bg-slate-900 border border-blue-500/30 rounded-2xl p-4 space-y-2.5 shadow-xl">
+              <div className="flex items-center gap-2 text-blue-300">
                 <Camera className="w-4 h-4 text-blue-400 shrink-0" />
                 <h4 className="font-bold text-[10.5px] uppercase tracking-wider font-mono">{isEn ? 'Alternative Verification' : 'Njia Mbadala ya Uhakiki'}</h4>
               </div>
-              <p className="text-[10px] text-slate-350 leading-relaxed font-sans">
+              <p className="text-[10px] text-slate-300 leading-relaxed font-sans">
                 Kama kamera yako bado inasubiri ruhusa, unaweza <strong>kupiga picha ya kadi (QR)</strong> au kupakia picha kutoka galari ya simu yako hapa chini kuingiza wageni:
               </p>
               
               <label 
                 htmlFor="qr-image-fallback-upload" 
-                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-550 text-white font-extrabold rounded-xl transition shadow-lg text-center text-[10.5px] uppercase font-mono tracking-wider cursor-pointer active:scale-95"
+                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold rounded-xl transition shadow-lg text-center text-[10.5px] uppercase font-mono tracking-wider cursor-pointer active:scale-95"
               >
                 <QrCode className="w-4 h-4" />
                 <span>{isEn ? 'Upload / Take QR Photo 📸' : 'Pakia / Piga Picha ya QR 📸'}</span>
@@ -1758,13 +2437,121 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
               />
             </div>
 
-            {/* Reset Button */}
-            <div className="w-full max-w-xs mt-2">
+            {/* Attendance Confirmation Progress bar comparing Checked In vs Confirmed RSVP */}
+            <div className="w-full bg-black/40 border border-white/10 rounded-2xl p-4 space-y-2 text-xs">
+              <div className="flex justify-between items-center text-[10px] uppercase font-mono tracking-wider text-slate-400 font-bold">
+                <span>{isEn ? 'Checked-in (Scanned)' : 'Walioingia (Scanned)'}</span>
+                <span>{isEn ? 'Confirmed (RSVP)' : 'Waliothibitisha (Confirmed RSVP)'}</span>
+              </div>
+              
+              <div className="flex justify-between items-baseline">
+                <span className="text-xl font-extrabold text-white">{countCheckedIn} <span className="text-xs text-slate-400">{isEn ? "Guests" : "Wageni"}</span></span>
+                <span className="text-xs font-mono text-slate-300">Kati ya {countRsvped} (RSVP)</span>
+              </div>
+
+              {/* Progress gauge visualizer */}
+              <div className="w-full bg-white/5 h-2.5 rounded-full overflow-hidden border border-white/10 flex">
+                <div 
+                  className="bg-gradient-to-r from-blue-500 to-emerald-400 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${Math.min(100, countRsvped > 0 ? (countCheckedIn / countRsvped) * 100 : 0)}%` }}
+                />
+              </div>
+
+              <p className="text-[9px] text-slate-400 italic font-sans leading-none text-right">
+                Asilimia: {countRsvped > 0 ? Math.round((countCheckedIn / countRsvped) * 100) : 0}% ya walio RSVP wameshakaguliwa.
+              </p>
+            </div>
+
+            {/* Camera input device selector */}
+            {devices.length > 0 && (
+              <div className="w-full bg-black/40 border border-white/10 rounded-2xl p-3.5 space-y-2 text-xs animate-fade-in">
+                <label className="font-bold text-slate-300 flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider" htmlFor="camera-device-select">
+                  <Camera className="w-3.5 h-3.5 text-blue-400" />
+                  <span>{isEn ? 'Choose Camera (Active Camera)' : 'Chagua Kamera (Active Camera)'}</span>
+                </label>
+                <select
+                  id="camera-device-select"
+                  value={selectedDeviceId}
+                  onChange={(e) => setSelectedDeviceId(e.target.value)}
+                  className="w-full border border-white/10 bg-[#050b18] text-white px-2 py-1.5 rounded-lg focus:outline-none text-[10.5px] cursor-pointer"
+                >
+                  <option value="" className="bg-[#050b18] text-slate-400 font-sans">{isEn ? '-- Select camera automatically --' : '-- Chagua kamera kiotomatiki --'}</option>
+                  {devices.map((device, idx) => (
+                    <option key={device.deviceId} value={device.deviceId} className="bg-[#050b18] text-white font-sans">
+                      {device.label || (isEn ? `Camera ${idx + 1}` : `Kamera ${idx + 1}`)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Kamera inayoshindwa kuwaka: Njia rahisi kabisa za Utatuzi */}
+            {cameraError && (
+              <motion.div 
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="w-full bg-rose-950/20 shadow-[0_4px_24px_rgba(0,0,0,0.5)] border border-rose-500/20 rounded-2xl p-4 space-y-3 text-slate-300 animate-fade-in"
+              >
+                <div className="flex items-start gap-2.5 text-rose-300 border-b border-rose-500/10 pb-2.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5 animate-pulse" />
+                  <div>
+                    <h5 className="font-bold text-[11px] uppercase tracking-wider font-mono">{isEn ? 'Camera Instructions (Help)' : 'Maelekezo ya Kamera (Msaada)'}</h5>
+                    <p className="text-[9.5px] font-sans text-rose-300/80 mt-0.5 font-medium leading-tight">Jinsi ya kuwasha kamera kwenye simu/kifaa kingine:</p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 leading-relaxed text-[10px] font-sans">
+                  <div className="flex gap-2.5">
+                    <span className="flex items-center justify-center w-4 h-4 rounded-full bg-rose-500/15 text-rose-300 text-[9px] font-extrabold shrink-0 mt-0.5 border border-rose-500/25">1</span>
+                    <p>
+                      {isEn 
+                        ? <><strong>Grant Permission (Google/Safari):</strong> Tap the <span className="underline decoration-dotted font-semibold text-rose-200">lock or settings icon</span> on the left side of the address bar (top of your browser), change <strong>Camera</strong> permission to <strong>"Allow"</strong>, then reload this page.</>
+                        : <><strong>Toa Ruhusa (Google/Safari):</strong> Gusa alama ya <span className="underline decoration-dotted font-semibold text-rose-200">kufuli au kadi ya mpangilio</span> iliyo upande wa kushoto wa bar ya anwani (juu ya kivinjari chako), badilisha ruhusa ya <strong>Kamera</strong> kuwa <strong>"Allow/Ruhusu"</strong>, kisha ipakie upya (reload) kurasa hii.</>}
+                    </p>
+                  </div>
+
+                  <div className="flex gap-2.5">
+                    <span className="flex items-center justify-center w-4 h-4 rounded-full bg-rose-500/15 text-rose-300 text-[9px] font-extrabold shrink-0 mt-0.5 border border-rose-500/25">2</span>
+                    <p>
+                      <strong>Ufunguzi kupitia WhatsApp:</strong> Kama umefungulia kiungo hiki ndani ya WhatsApp au Instagram, gusa nukta tatu <span className="font-bold font-mono">···</span> zilizo juu mwa skrini, kisha chagua <strong className="text-blue-300">"Fungua kwenye Kivinjari" (Open in Chrome/Safari)</strong>.
+                    </p>
+                  </div>
+
+                  <div className="flex gap-2.5">
+                    <span className="flex items-center justify-center w-4 h-4 rounded-full bg-rose-500/15 text-rose-300 text-[9px] font-extrabold shrink-0 mt-0.5 border border-rose-500/25">3</span>
+                    <p>
+                      {isEn 
+                        ? <><strong>Close Other Tabs:</strong> Ensure no other browser or app is currently using the camera (e.g., WhatsApp video call, Instagram, etc.) to free up camera access.</>
+                        : <><strong>Zima Tab Nyingine:</strong> Hakikisha hakuna kivinjari au tab nyingine inayotumia kamera hivi sasa (mfano simu ya video ya WhatsApp, Instagram, n.k.) ili kuachia upatikanaji wa kamera.</>}
+                    </p>
+                  </div>
+
+                  <div className="flex gap-2.5 border-t border-rose-500/10 pt-2.5">
+                    <span className="flex items-center justify-center w-4 h-4 rounded-full bg-blue-500/15 text-blue-300 text-[9px] font-extrabold shrink-0 mt-0.5 border border-blue-500/25">💡</span>
+                    <p>
+                      {isEn ? <><strong>Quick Alternative:</strong> No problem at all! Use the <strong className="text-blue-300">Guest Code</strong> box or guest list to check them in without needing a camera!</> : <><strong>Njia Mbadala ya Haraka:</strong> Hakuna shida kabisa! Tumia sehemu ya <strong className="text-blue-300">Weka Kodi</strong> au orodha ya wageni kuingiza wageni bila kamera!</>}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setRetryCount(prev => prev + 1)}
+                  className="w-full py-2 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-extrabold rounded-xl transition shadow-lg text-center text-[10px] uppercase font-mono tracking-wider cursor-pointer"
+                >
+                  {isEn ? 'Retry Camera 🔄' : 'Jaribu Tena Kamera 🔄'}
+                </button>
+              </motion.div>
+            )}
+
+            {/* Reset Button (Hidden in Standalone Gate Portal for security) */}
+            {!isStandaloneOnly && (
+            <div className="w-full">
               {!showResetConfirm ? (
                 <button
                   type="button"
                   onClick={() => setShowResetConfirm(true)}
-                  className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl transition shadow text-[10px] uppercase font-mono tracking-wider flex items-center justify-center gap-2 border border-slate-700"
+                  className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl transition shadow text-[10px] uppercase font-mono tracking-wider flex items-center justify-center gap-2 border border-slate-700 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   {isEn ? 'Reset All Check-in Counts (0)' : 'Rudisha Namba ya Walioingia Kuwa 0'}
@@ -1793,203 +2580,7 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                 </div>
               )}
             </div>
-
-            {/* Kamera inayoshindwa kuwaka: Njia rahisi kabisa za Utatuzi (Camera Troubleshooter Swahili Panel) */}
-            {cameraError && (
-              <motion.div 
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="w-full max-w-xs bg-rose-950/20 shadow-[0_4px_24px_rgba(0,0,0,0.5)] border border-rose-500/20 rounded-2xl p-4 space-y-3.5 text-slate-300 animate-fade-in"
-              >
-                <div className="flex items-start gap-2.5 text-rose-300 border-b border-rose-500/10 pb-2.5">
-                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5 animate-pulse" />
-                  <div>
-                    <h5 className="font-bold text-[11px] uppercase tracking-wider font-mono">{isEn ? 'Camera Instructions (Help)' : 'Maelekezo ya Kamera (Msaada)'}</h5>
-                    <p className="text-[9.5px] font-sans text-rose-300/80 mt-0.5 font-medium leading-tight">Jinsi ya kuwasha kamera kwenye simu/kifaa kingine:</p>
-                  </div>
-                </div>
-
-                <div className="space-y-3 leading-relaxed text-[10px] font-sans">
-                  <div className="flex gap-2.5">
-                    <span className="flex items-center justify-center w-4 h-4 rounded-full bg-rose-500/15 text-rose-300 text-[9px] font-extrabold shrink-0 mt-0.5 border border-rose-500/25">1</span>
-                    <p>
-                      {isEn 
-                        ? <><strong>Grant Permission (Google/Safari):</strong> Tap the <span className="underline decoration-dotted font-semibold text-rose-200">lock or settings icon</span> on the left side of the address bar (top of your browser), change <strong>Camera</strong> permission to <strong>"Allow"</strong>, then reload this page.</>
-                        : <><strong>Toa Ruhusa (Google/Safari):</strong> Gusa alama ya <span className="underline decoration-dotted font-semibold text-rose-200">kufuli au kadi ya mpangilio</span> iliyo upande wa kushoto wa bar ya anwani (juu ya kivinjari chako), badilisha ruhusa ya <strong>Kamera</strong> kuwa <strong>"Allow/Ruhusu"</strong>, kisha ipakie upya (reload) kurasa hii.</>}
-                    </p>
-                  </div>
-
-                  <div className="flex gap-2.5">
-                    <span className="flex items-center justify-center w-4 h-4 rounded-full bg-rose-500/15 text-rose-300 text-[9px] font-extrabold shrink-0 mt-0.5 border border-rose-500/25">2</span>
-                    <p>
-                      <strong>Ufunguzi kupitia WhatsApp:</strong> Kama umefungulia kiungo hiki ndani ya WhatsApp au Instagram, gusa nukta tatu <span className="font-bold font-mono">get ···</span> zilizo juu mwa skrini, kisha chagua <strong className="text-blue-300">"Fungua kwenye Kivinjari" (Open in Chrome/Safari)</strong>.
-                    </p>
-                  </div>
-
-                  <div className="flex gap-2.5">
-                    <span className="flex items-center justify-center w-4 h-4 rounded-full bg-rose-500/15 text-rose-300 text-[9px] font-extrabold shrink-0 mt-0.5 border border-rose-500/25">3</span>
-                    <p>
-                      {isEn 
-                        ? <><strong>Close Other Tabs:</strong> Ensure no other browser or app is currently using the camera (e.g., WhatsApp video call, Instagram, etc.) to free up camera access.</>
-                        : <><strong>Zima Tab Nyingine:</strong> Hakikisha hakuna kivinjari au tab nyingine inayokaribisha kamera hivi sasa (mfano simu ya video ya WhatsApp, Instagram, n.k.) ili kuachia upatikanaji wa kamera.</>}
-                    </p>
-                  </div>
-
-                  <div className="flex gap-2.5 border-t border-rose-500/10 pt-2.5">
-                    <span className="flex items-center justify-center w-4 h-4 rounded-full bg-blue-500/15 text-blue-300 text-[9px] font-extrabold shrink-0 mt-0.5 border border-blue-500/25">💡</span>
-                    <p>
-                      isEn ? <><strong>Quick Alternative:</strong> No problem at all! On the right side, just tap the <strong className="text-blue-300">Search by Name</strong> button or the guest list to check them in with one click without needing a camera!</> : <><strong>Njia Mbadala ya Haraka:</strong> Hakuna shida kabisa! Kwenye upande wa kulia, gusa tu kitufe cha <strong className="text-blue-300">Tafuta kwa Jina</strong> au orodha ya wageni uwa-check in kwa kubofya mara moja tu bila kuhitaji kamera!</>
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setRetryCount(prev => prev + 1)}
-                  className="w-full py-2 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-extrabold rounded-xl transition shadow-lg text-center text-[10px] uppercase font-mono tracking-wider cursor-pointer"
-                >
-                  {isEn ? 'Retry Camera 🔄' : 'Jaribu Tena Kamera 🔄'}
-                </button>
-              </motion.div>
             )}
-
-            {/* Camera input device selector */}
-            {devices.length > 0 && (
-              <div className="w-full max-w-xs bg-black/40 border border-white/10 rounded-2xl p-3.5 space-y-2 text-xs animate-fade-in">
-                <label className="font-bold text-slate-350 flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider" htmlFor="camera-device-select">
-                  <Camera className="w-3.5 h-3.5 text-blue-400" />
-                  <span>{isEn ? 'Choose Camera (Active Camera)' : 'Chagua Kamera (Active Camera)'}</span>
-                </label>
-                <select
-                  id="camera-device-select"
-                  value={selectedDeviceId}
-                  onChange={(e) => setSelectedDeviceId(e.target.value)}
-                  className="w-full border border-white/10 bg-[#050b18] text-white px-2 py-1.5 rounded-lg focus:outline-none text-[10.5px] cursor-pointer"
-                >
-                  <option value="" className="bg-[#050b18] text-slate-400 font-sans">{isEn ? '-- Select camera automatically --' : '-- Chagua kamera kiotomatiki --'}</option>
-                  {devices.map((device, idx) => (
-                    <option key={device.deviceId} value={device.deviceId} className="bg-[#050b18] text-white font-sans">
-                      {device.label || (isEn ? `Camera ${idx + 1}` : `Kamera ${idx + 1}`)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Attendance Confirmation Progress bar comparing Checked In vs Confirmed RSVP */}
-            <div className="w-full max-w-xs bg-black/40 border border-white/10 rounded-2xl p-4 space-y-2 text-xs">
-              <div className="flex justify-between items-center text-[10px] uppercase font-mono tracking-wider text-slate-400 font-bold">
-                <span>{isEn ? 'Checked-in (Scanned)' : 'Walioingia (Scanned)'}</span>
-                <span>{isEn ? 'Confirmed (RSVP)' : 'Waliothibitisha (Confirmed RSVP)'}</span>
-              </div>
-              
-              <div className="flex justify-between items-baseline">
-                <span className="text-xl font-extrabold text-white">{countCheckedIn} <span className="text-xs text-slate-400">{isEn ? "Guests" : "Wageni"}</span></span>
-                <span className="text-xs font-mono text-slate-350">Kati ya {countRsvped} (RSVP)</span>
-              </div>
-
-              {/* Progress gauge visualizer */}
-              <div className="w-full bg-white/5 h-2.5 rounded-full overflow-hidden border border-white/10 flex">
-                <div 
-                  className="bg-gradient-to-r from-blue-500 to-emerald-400 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${Math.min(100, countRsvped > 0 ? (countCheckedIn / countRsvped) * 100 : 0)}%` }}
-                />
-              </div>
-
-              <p className="text-[9px] text-slate-400 italic font-sans leading-none text-right">
-                Asilimia: {countRsvped > 0 ? Math.round((countCheckedIn / countRsvped) * 100) : 0}% ya walio RSVP wameshakaguliwa.
-              </p>
-            </div>
-          </div>
-
-          {/* Middle Area: Simulated Scanning Dropdown lookup and information (5 Cols) */}
-          <div className="lg:col-span-5 space-y-5 text-xs font-sans text-white w-full">
-            
-            {/* 1. Normal QR simulation scan picker */}
-            <div className="backdrop-blur-md bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
-              <h3 className="font-bold text-white flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-purple-400 animate-pulse" />
-                <span>{isEn ? 'Simulate / Test QR Code Scan' : 'Simulate / Jaribu QR Code Scan (Mlangoni)'}</span>
-              </h3>
-              
-              <p className="text-slate-350 leading-relaxed text-[11px]">
-                {isEn ? 'To simulate scanning a card at the gate, select any guest from the list below, then click "Scan Card". The system will read the guest\'s QR and record entry statistics.' : 'Ili kuiga kitendo cha skani kadi mlangoni, chagua mgeni yeyote kutoka kwenye orodha hapa chini, kisha bofya <strong>"Skani Kadi"</strong>. Mfumo utasoma QR ya mgeni huyo na kurekodi takwimu za uingiaji.'}
-              </p>
-
-              {/* Selector dropdown */}
-              <div className="space-y-1">
-                <label className="font-bold text-slate-300 block mb-1" htmlFor="simulate-guest-scan-select">{isEn ? "Edit: Select Guest to Scan" : "Hariri: Chagua Mgeni wa Kuskani"}</label>
-                <select
-                  id="simulate-guest-scan-select"
-                  value={selectedGuestSimId}
-                  onChange={(e) => setSelectedGuestSimId(e.target.value)}
-                  className="w-full border border-white/10 bg-[#050b18] text-white px-3 py-2.5 rounded-xl focus:outline-none text-xs"
-                >
-                  <option value="" className="bg-[#050b18] text-slate-400 font-sans">{isEn ? '-- Select guest here --' : '-- Chagua mgeni hapa --'}</option>
-                  {guests.map(g => (
-                    <option key={g.id} value={g.id} className="bg-[#050b18] text-white">
-                      {g.name} ({g.cardType} - {g.checkedIn ? (isEn ? 'Arrived ✓' : 'Kashafika ✓') : (isEn ? 'Pending' : 'Bado')})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Trigger Button */}
-              <button
-                type="button"
-                id="scan-trigger-btn"
-                onClick={() => handleTriggerSimulatedScan(selectedGuestSimId)}
-                disabled={!selectedGuestSimId}
-                className="w-full py-3 bg-gradient-to-r from-blue-600 to-purple-600 hover:shadow-[0_0_15px_rgba(59,130,246,0.30)] text-white font-bold rounded-xl transition duration-150 disabled:bg-white/10 disabled:text-slate-500 disabled:cursor-not-allowed flex items-center justify-center space-x-1.5 shadow cursor-pointer text-xs"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>{isEn ? 'Complete QR Scan now' : 'Kamilisha Skani ya QR sasa'}</span>
-              </button>
-            </div>
-
-            {/* 2. Manual Code CheckIn Fallback form for guest who lost digital invitation */}
-            <div className="backdrop-blur-md bg-white/5 border border-white/10 rounded-2xl p-5 space-y-3">
-              <h3 className="font-bold text-white flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-emerald-400" />
-                <span>{isEn ? 'Manual Check-in (Without Card)' : 'Uhakiki Bila Kadi (Manual Code Recovery)'}</span>
-              </h3>
-              
-              <p className="text-slate-350 leading-relaxed text-[11px]">
-                {isEn ? 'If a guest lost their card or phone, you can enter their code here (e.g., <strong>KY-4509</strong> or any code) to check them in manually.' : 'Ikiwa mgeni amepoteza kadi yake au hana simu, unaweza kuandika kodi yake hapa chini (mfano: <strong>KY-4509</strong> au kodi yoyote ya mgeni) ili kumuingiza mlangoni.'}
-              </p>
-
-              <form onSubmit={handleManualCodeCheckIn} className="space-y-3">
-                <div className="space-y-1">
-                  <label className="text-[10px] text-slate-400 font-mono font-bold block" htmlFor="manual-checkin-code-input">
-                    KODI YA UNIQUE YA MGENI (GUEST CODE)
-                  </label>
-                  <div className="flex gap-2">
-                    <input 
-                      id="manual-checkin-code-input"
-                      type="text"
-                      required
-                      placeholder="e.g. KY-4509"
-                      value={manualCode}
-                      onChange={(e) => setManualCode(e.target.value)}
-                      className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white font-mono uppercase text-center focus:outline-none focus:ring-1 focus:ring-blue-550 focus:border-blue-500 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      id="manual-code-submit-btn"
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition cursor-pointer text-xs"
-                    >
-                      {isEn ? 'Check-in Card' : 'Uhakiki Kadi'}
-                    </button>
-                  </div>
-                </div>
-
-                {manualError && (
-                  <p className="text-[10px] text-rose-300 font-semibold animate-pulse">
-                    ⚠️ {manualError}
-                  </p>
-                )}
-              </form>
-            </div>
 
           </div>
 
@@ -2015,7 +2606,7 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                 ) : (
                   recentScans.map((scan) => (
                     <motion.div 
-                      key={`${scan.id}-${scan.time}`}
+                      key={`${scan.id}-${scan.time}-${scan.progressLabel || '1'}`}
                       initial={{ opacity: 0, y: -8 }}
                       animate={{ opacity: 1, y: 0 }}
                       className="p-2.5 bg-black/40 border border-white/5 hover:border-white/10 rounded-xl flex flex-col space-y-1 transition duration-200"
@@ -2028,9 +2619,16 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                       </div>
                       
                       <div className="flex justify-between items-center text-[9px] text-slate-400 font-mono">
-                        <span className="bg-white/10 px-1 py-0.2 rounded border border-white/5 font-bold uppercase text-[8px]">
-                          {scan.cardType}
-                        </span>
+                        <div className="flex items-center gap-1">
+                          <span className="bg-white/10 px-1 py-0.2 rounded border border-white/5 font-bold uppercase text-[8px]">
+                            {scan.cardType}
+                          </span>
+                          {scan.progressLabel && (
+                            <span className="bg-blue-500/20 text-blue-300 px-1.5 py-0.2 rounded border border-blue-500/30 font-bold text-[8px]">
+                              {scan.progressLabel}
+                            </span>
+                          )}
+                        </div>
                         <span className="flex items-center gap-0.5 text-emerald-300 font-bold">
                           <Clock className="w-2.5 h-2.5" />
                           {scan.time}
@@ -2117,7 +2715,107 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
           </div>
 
           <div className="border border-white/10 rounded-2xl overflow-hidden bg-white/5 text-xs font-sans text-white" id="check-in-registry-table">
-            <div className="overflow-x-auto">
+            {/* Mobile Card View (Zero Horizontal Scroll) */}
+            <div className="md:hidden divide-y divide-white/10">
+              {filteredGuestsList.length === 0 ? (
+                <div className="text-center py-10 px-4 text-slate-400 italic">
+                  {listSearch
+                    ? (isEn ? 'No guest found with that name.' : 'Hakuna mgeni aliyepatikana kwa jina hilo.')
+                    : (isEn ? 'The entry log is currently empty.' : 'Orodha iko wazi kwa sasa.')}
+                </div>
+              ) : (
+                filteredGuestsList.map((g) => {
+                  const maxCap = getCardMaxCapacity(g);
+                  const checkedCount = getGuestCheckedInCount(g);
+                  const isFull = checkedCount >= maxCap;
+                  const isPartial = checkedCount > 0 && checkedCount < maxCap;
+                  const timesList = getGuestArrivalTimes(g);
+                  return (
+                  <div key={g.id} className="p-4 space-y-3 hover:bg-white/5 transition">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {g.photoUrl ? (
+                          <img
+                            src={g.photoUrl}
+                            alt="Guest"
+                            className="w-10 h-10 rounded-full object-cover border-2 border-emerald-500/40 shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoGuest(g)}
+                            className="w-10 h-10 flex items-center justify-center bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 rounded-full transition cursor-pointer shrink-0"
+                            title={isEn ? 'Take Photo' : 'Piga Picha'}
+                          >
+                            <Camera className="w-4 h-4" />
+                          </button>
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-bold text-white uppercase text-xs truncate">{g.name}</p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] text-slate-400 font-mono">
+                            <span className="text-blue-300 font-bold">{g.code}</span>
+                            <span>•</span>
+                            <span>{g.phone}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 bg-white/10 text-slate-300 border border-white/10 rounded-full font-bold text-[9px] font-mono uppercase shrink-0">
+                        {g.cardType}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadBadge(g)}
+                          className="px-2.5 py-1.5 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 rounded-xl text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Badge</span>
+                        </button>
+                        {checkedCount > 0 && (
+                          <span className={`text-[10px] font-mono font-bold ${isPartial ? 'text-amber-300' : 'text-emerald-400'}`}>
+                            ✓ {timesList.join(' • ') || g.checkedInTime || 'Checked In'}
+                          </span>
+                        )}
+                      </div>
+
+                      {isFull ? (
+                        <span className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 px-3 py-1.5 rounded-xl text-[10px] font-bold uppercase">
+                          {maxCap > 1 ? `Checked In (${checkedCount}/${maxCap})` : 'Checked In'}
+                        </span>
+                      ) : isPartial ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="bg-amber-500/15 border border-amber-500/30 text-amber-300 px-2 py-1.5 rounded-xl text-[9px] font-bold uppercase">
+                            {checkedCount}/{maxCap} • {isEn ? `${maxCap - checkedCount} Left` : `Amebaki ${maxCap - checkedCount}`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => triggerScanResult(g)}
+                            className="bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-xl text-[10px] font-bold uppercase transition cursor-pointer active:scale-95 shadow-md shadow-blue-900/30"
+                          >
+                            {isEn ? `Admit #${checkedCount + 1}` : `Ingiza wa ${checkedCount + 1}`}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => triggerScanResult(g)}
+                          className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-[11px] font-bold uppercase transition cursor-pointer active:scale-95 shadow-md shadow-blue-900/30"
+                        >
+                          {isEn ? 'Verify Entry' : 'Ruhusu Kuingia'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-white/5 text-slate-400 font-mono uppercase text-[9px] border-b border-white/10">
@@ -2140,7 +2838,13 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                       </td>
                     </tr>
                   ) : (
-                    filteredGuestsList.map((g) => (
+                    filteredGuestsList.map((g) => {
+                      const maxCap = getCardMaxCapacity(g);
+                      const checkedCount = getGuestCheckedInCount(g);
+                      const isFull = checkedCount >= maxCap;
+                      const isPartial = checkedCount > 0 && checkedCount < maxCap;
+                      const timesList = getGuestArrivalTimes(g);
+                      return (
                       <tr key={g.id} className="hover:bg-white/5 transition border-b border-white/5">
                         <td className="px-5 py-2.5">
                           {g.photoUrl ? (
@@ -2170,11 +2874,11 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                         <td className="px-5 py-3 text-center font-mono text-blue-300">{g.code}</td>
                         <td className="px-5 py-3 text-center">
                           <span className="px-2 py-0.5 bg-white/10 text-slate-350 border border-white/10 rounded-full font-bold text-[8px] font-mono uppercase">
-                            {g.cardType}
+                            {g.cardType}{maxCap > 1 ? ` (${checkedCount}/${maxCap})` : ''}
                           </span>
                         </td>
-                        <td className="px-5 py-3 text-center font-mono font-bold text-emerald-400">
-                          {g.checkedIn ? (g.checkedInTime || 'V') : '--:--'}
+                        <td className="px-5 py-3 text-center font-mono font-bold text-emerald-400 text-[10px]">
+                          {checkedCount > 0 ? (timesList.join(' • ') || g.checkedInTime || 'V') : '--:--'}
                         </td>
                         <td className="px-5 py-3 text-center">
                           <button
@@ -2187,8 +2891,23 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                           </button>
                         </td>
                         <td className="px-5 py-3 text-right">
-                          {g.checkedIn ? (
-                            <span className="bg-emerald-500/10 text-emerald-400 px-2 py-1 rounded text-[9px] font-bold uppercase tracking-tight">Checked In</span>
+                          {isFull ? (
+                            <span className="bg-emerald-500/10 text-emerald-400 px-2.5 py-1 rounded-lg text-[9px] font-bold uppercase tracking-tight">
+                              {maxCap > 1 ? `Checked In (${checkedCount}/${maxCap})` : 'Checked In'}
+                            </span>
+                          ) : isPartial ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className="bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-1 rounded-lg text-[9px] font-bold uppercase">
+                                {checkedCount}/{maxCap}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => triggerScanResult(g)}
+                                className="bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1 rounded-xl text-[9px] font-bold uppercase tracking-tight transition cursor-pointer active:scale-95 shadow-md shadow-blue-900/30 font-sans"
+                              >
+                                {isEn ? `Admit #${checkedCount + 1}` : `Ingiza wa ${checkedCount + 1}`}
+                              </button>
+                            </div>
                           ) : (
                             <button
                               type="button"
@@ -2201,7 +2920,8 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                           )}
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -2320,21 +3040,31 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
                 </thead>
                 <tbody className="divide-y divide-white/5">
                   {[...guests]
-                    .filter(g => g.checkedIn)
+                    .filter(g => getGuestCheckedInCount(g) > 0)
                     .sort((a, b) => {
-                      const timeA = a.checkedInTime || '';
-                      const timeB = b.checkedInTime || '';
+                      const timeA = getGuestArrivalTimes(a).slice(-1)[0] || a.checkedInTime || '';
+                      const timeB = getGuestArrivalTimes(b).slice(-1)[0] || b.checkedInTime || '';
                       return timeB.localeCompare(timeA); // reverse chronological
                     })
-                    .map(g => (
-                    <tr key={g.id} className="hover:bg-white/5 transition">
-                      <td className="px-5 py-2.5 font-mono text-blue-400 font-bold">{g.checkedInTime}</td>
-                      <td className="px-5 py-2.5 text-white font-semibold">{g.name}</td>
-                      <td className="px-5 py-2.5 text-slate-400 text-[9px] uppercase font-bold">{g.cardType}</td>
-                      <td className="px-5 py-2.5 text-right font-bold text-emerald-400">SUCCESS ✓</td>
-                    </tr>
-                  ))}
-                  {guests.filter(g => g.checkedIn).length === 0 && (
+                    .map(g => {
+                      const maxCap = getCardMaxCapacity(g);
+                      const checkedCount = getGuestCheckedInCount(g);
+                      const timesList = getGuestArrivalTimes(g);
+                      const isComplete = checkedCount >= maxCap;
+                      return (
+                        <tr key={g.id} className="hover:bg-white/5 transition">
+                          <td className="px-5 py-2.5 font-mono text-blue-400 font-bold">{timesList.join(' • ') || g.checkedInTime}</td>
+                          <td className="px-5 py-2.5 text-white font-semibold">{g.name}</td>
+                          <td className="px-5 py-2.5 text-slate-400 text-[9px] uppercase font-bold">
+                            {g.cardType}{maxCap > 1 ? ` (${checkedCount}/${maxCap})` : ''}
+                          </td>
+                          <td className={`px-5 py-2.5 text-right font-bold ${isComplete ? 'text-emerald-400' : 'text-amber-300'}`}>
+                            {isComplete ? 'SUCCESS ✓' : `PARTIAL (${checkedCount}/${maxCap})`}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  {guests.filter(g => getGuestCheckedInCount(g) > 0).length === 0 && (
                     <tr>
                       <td colSpan={4} className="text-center py-8 text-slate-500 italic">{isEn ? 'Logs are currently empty. Scan a card to start seeing entries!' : 'Logs ni tupu kwa sasa. Skani kadi kuanza kuona uingiaji!'}</td>
                     </tr>
@@ -2346,112 +3076,192 @@ export default function QRScanner({ event, guests, onUpdateGuests, isStandaloneO
         </div>
       )}
 
-      {/* 4. Modal: Snap Guest Photo */}
-      <AnimatePresence>
-        {photoGuest && (
-          <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 z-50">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="backdrop-blur-xl bg-[#090f1d] rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-white/15 shadow-2xl text-xs font-sans relative text-white text-center space-y-5"
-            >
-              <button 
-                onClick={() => setPhotoGuest(null)}
-                className="absolute top-4 right-4 text-slate-400 hover:text-white transition cursor-pointer"
-                type="button"
+      {/* 4. Modal: Snap Guest Photo (Portaled to document.body to stay centered in viewport) */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {photoGuest && (
+            <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 z-[9999]">
+              <motion.div 
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="backdrop-blur-xl bg-[#090f1d] rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-white/15 shadow-2xl text-xs font-sans relative text-white text-center space-y-5 max-h-[90vh] overflow-y-auto"
               >
-                <X className="w-5 h-5" />
-              </button>
+                <button 
+                  onClick={() => setPhotoGuest(null)}
+                  className="absolute top-4 right-4 text-slate-400 hover:text-white transition cursor-pointer"
+                  type="button"
+                >
+                  <X className="w-5 h-5" />
+                </button>
 
-              <div>
-                <span className="p-2.5 bg-blue-500/10 text-blue-400 rounded-2xl inline-block mb-3">
-                  <Camera className="w-6 h-6 animate-pulse" />
-                </span>
-                <h3 className="text-base font-bold text-white tracking-tight">{isEn ? '📸 Guest Photo' : '📸 Picha ya Mwalikwa'}</h3>
-                <p className="text-slate-400 text-[10.5px] mt-1 leading-normal">{isEn ? `Capture photo of guest ` : `Nasa picha ya mgeni `}<strong>{photoGuest.name}</strong>{isEn ? ` for registration and security verification at the gate.` : ` kwa ajili ya usajili na uhakiki wa usalama mlangoni.`}</p>
-              </div>
+                <div>
+                  <span className="p-2.5 bg-blue-500/10 text-blue-400 rounded-2xl inline-block mb-3">
+                    <Camera className="w-6 h-6 animate-pulse" />
+                  </span>
+                  <h3 className="text-base font-bold text-white tracking-tight">{isEn ? '📸 Guest Photo' : '📸 Picha ya Mwalikwa'}</h3>
+                  <p className="text-slate-400 text-[10.5px] mt-1 leading-normal">{isEn ? `Capture photo of guest ` : `Nasa picha ya mgeni `}<strong>{photoGuest.name}</strong>{isEn ? ` for registration and security verification at the gate.` : ` kwa ajili ya usajili na uhakiki wa usalama mlangoni.`}</p>
+                </div>
 
-              {/* Viewfinder stream */}
-              <div className="relative">
-                {snapImage ? (
-                  <div className="relative w-44 h-44 mx-auto rounded-full overflow-hidden border-4 border-emerald-500 shadow-2xl animate-[fade-in_0.3s_ease]">
-                    <img 
-                      src={snapImage} 
-                      alt="Snapped Profile" 
-                      className="w-full h-full object-cover" 
-                      referrerPolicy="no-referrer"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 bg-black/60 py-1 text-center font-mono text-[9px] text-emerald-400 font-extrabold uppercase">✓ KIMEKAMILIKA</div>
-                  </div>
-                ) : (
-                  <div className="relative w-44 h-44 mx-auto rounded-full overflow-hidden border-4 border-white/10 bg-black shadow-inner flex items-center justify-center">
-                    {snapCameraError ? (
-                      <div className="p-3 text-center space-y-2 text-rose-300">
-                        <p className="text-[10px] leading-relaxed">{snapCameraError}</p>
-                      </div>
-                    ) : snapStream ? (
-                      <video 
-                        ref={snapVideoRef} 
-                        className="w-full h-full object-cover scale-x-[-1]" 
-                        playsInline 
-                        autoPlay 
-                        muted 
+                {/* Viewfinder stream */}
+                <div className="relative">
+                  {snapImage ? (
+                    <div className="relative w-44 h-44 mx-auto rounded-full overflow-hidden border-4 border-emerald-500 shadow-2xl animate-[fade-in_0.3s_ease]">
+                      <img 
+                        src={snapImage} 
+                        alt="Snapped Profile" 
+                        className="w-full h-full object-cover" 
+                        referrerPolicy="no-referrer"
                       />
-                    ) : (
-                      <div className="text-slate-400 space-y-1">
-                        <div className="w-6 h-6 rounded-full border-2 border-white/20 border-t-white/80 animate-spin mx-auto animate-[spin_1s_linear_infinite]"></div>
-                        <p className="text-[9px] font-mono tracking-widest uppercase">Inaanzisha...</p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+                      <div className="absolute inset-x-0 bottom-0 bg-black/60 py-1 text-center font-mono text-[9px] text-emerald-400 font-extrabold uppercase">✓ KIMEKAMILIKA</div>
+                    </div>
+                  ) : (
+                    <div className="relative w-44 h-44 mx-auto rounded-full overflow-hidden border-4 border-white/10 bg-black shadow-inner flex items-center justify-center">
+                      {snapCameraError ? (
+                        <div className="p-3 text-center space-y-2 text-rose-300">
+                          <p className="text-[10px] leading-relaxed">{snapCameraError}</p>
+                        </div>
+                      ) : snapStream ? (
+                        <video 
+                          ref={snapVideoRef} 
+                          className="w-full h-full object-cover scale-x-[-1]" 
+                          playsInline 
+                          autoPlay 
+                          muted 
+                        />
+                      ) : (
+                        <div className="text-slate-400 space-y-1">
+                          <div className="w-6 h-6 rounded-full border-2 border-white/20 border-t-white/80 animate-spin mx-auto animate-[spin_1s_linear_infinite]"></div>
+                          <p className="text-[9px] font-mono tracking-widest uppercase">Inaanzisha...</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
 
-              {/* Action buttons */}
-              <div className="flex flex-col space-y-2.5 pt-2">
-                {snapImage ? (
-                  <div className="flex gap-2">
-                    <button 
-                      type="button"
-                      onClick={() => setSnapImage(null)}
-                      className="flex-1 py-2.5 bg-white/10 hover:bg-white/15 text-white font-bold rounded-xl transition cursor-pointer text-center text-[11px]"
-                    >
-                      🔄 Upya
-                    </button>
-                    <button 
-                      type="button"
-                      onClick={handleSaveSnappedPhoto}
-                      className="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 to-blue-600 hover:shadow-[0_0_15px_rgba(16,185,129,0.3)] text-white font-bold rounded-xl transition shadow-md cursor-pointer text-center text-[11px]"
-                    >
-                      {isEn ? 'Save ✓' : 'Hifadhi ✓'}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex gap-2">
-                    <button 
-                      type="button"
-                      onClick={() => setPhotoGuest(null)}
-                      className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 text-slate-300 font-bold rounded-xl transition cursor-pointer text-center text-[11px]"
-                    >
-                      {isEn ? 'Cancel' : 'Ghairi'}
-                    </button>
-                    <button 
-                      type="button"
-                      disabled={!snapStream}
-                      onClick={handleCapturePhoto}
-                      className="flex-1 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 disabled:opacity-55 disabled:cursor-not-allowed hover:shadow-[0_0_15px_rgba(59,130,246,0.30)] text-white font-bold rounded-xl transition shadow-md cursor-pointer text-center text-[11px]"
-                    >
-                      {isEn ? '📸 Take Photo' : '📸 Piga Picha'}
-                    </button>
-                  </div>
-                )}
-              </div>
+                {/* Action buttons */}
+                <div className="flex flex-col space-y-2.5 pt-2">
+                  {snapImage ? (
+                    <div className="flex gap-2">
+                      <button 
+                        type="button"
+                        onClick={() => setSnapImage(null)}
+                        className="flex-1 py-2.5 bg-white/10 hover:bg-white/15 text-white font-bold rounded-xl transition cursor-pointer text-center text-[11px]"
+                      >
+                        🔄 Upya
+                      </button>
+                      <button 
+                        type="button"
+                        onClick={handleSaveSnappedPhoto}
+                        className="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 to-blue-600 hover:shadow-[0_0_15px_rgba(16,185,129,0.3)] text-white font-bold rounded-xl transition shadow-md cursor-pointer text-center text-[11px]"
+                      >
+                        {isEn ? 'Save ✓' : 'Hifadhi ✓'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex gap-2">
+                      <button 
+                        type="button"
+                        onClick={() => setPhotoGuest(null)}
+                        className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 text-slate-300 font-bold rounded-xl transition cursor-pointer text-center text-[11px]"
+                      >
+                        {isEn ? 'Cancel' : 'Ghairi'}
+                      </button>
+                      <button 
+                        type="button"
+                        disabled={!snapStream}
+                        onClick={handleCapturePhoto}
+                        className="flex-1 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 disabled:opacity-55 disabled:cursor-not-allowed hover:shadow-[0_0_15px_rgba(59,130,246,0.30)] text-white font-bold rounded-xl transition shadow-md cursor-pointer text-center text-[11px]"
+                      >
+                        {isEn ? '📸 Take Photo' : '📸 Piga Picha'}
+                      </button>
+                    </div>
+                  )}
+                </div>
 
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
+
+      {/* 5. Modal: DOUBLE / Multi-Guest Card Split Admission Selector (Portaled to document.body to stay centered in viewport) */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {pendingDoubleGuest && (
+            <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 z-[9999]">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.94, y: 10 }}
+                className="bg-[#091124] border border-blue-500/40 rounded-3xl p-6 sm:p-7 max-w-sm w-full shadow-2xl text-white space-y-5 text-center max-h-[90vh] overflow-y-auto"
+              >
+                <div className="space-y-2">
+                  <div className="w-12 h-12 mx-auto rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center">
+                    <Users className="w-6 h-6 text-blue-400" />
+                  </div>
+                  <span className="inline-block px-3 py-0.5 rounded-full bg-purple-500/20 border border-purple-500/30 text-purple-200 font-mono text-[10px] font-bold uppercase tracking-wider">
+                    {pendingDoubleGuest.target.cardType} ({pendingDoubleGuest.currentCount}/{pendingDoubleGuest.maxCap})
+                  </span>
+                  <h3 className="text-lg font-black uppercase tracking-tight text-white">
+                    {isEn ? 'How many are entering?' : 'Wanaingia Wangapi Sasa?'}
+                  </h3>
+                  <p className="text-sm font-bold text-blue-200 bg-white/5 py-1.5 px-3 rounded-xl border border-white/10">
+                    {pendingDoubleGuest.target.name}
+                  </p>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {isEn
+                      ? 'Choose 1 if the second guest will arrive later (card stays open for 2nd scan), or choose all if everyone is here now.'
+                      : 'Chagua Mtu 1 kama mwenzake anakuja baadaye (kadi itakubali kuskaniwa tena akifika), au Wote kama wamefika pamoja.'}
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => completeGuestCheckIn(pendingDoubleGuest.target, 1)}
+                    className="w-full py-3.5 px-4 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black rounded-2xl text-xs uppercase tracking-wide shadow-lg cursor-pointer transition active:scale-[0.98] flex items-center justify-between"
+                  >
+                    <span>👤 {isEn ? 'Only 1 Guest Entering' : 'Ameingia Mtu 1 Tu'}</span>
+                    <span className="bg-black/20 px-2 py-0.5 rounded-lg text-[10px] font-mono">
+                      {pendingDoubleGuest.currentCount + 1}/{pendingDoubleGuest.maxCap}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => completeGuestCheckIn(pendingDoubleGuest.target, pendingDoubleGuest.maxCap - pendingDoubleGuest.currentCount)}
+                    className="w-full py-3.5 px-4 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black rounded-2xl text-xs uppercase tracking-wide shadow-lg cursor-pointer transition active:scale-[0.98] flex items-center justify-between"
+                  >
+                    <span>
+                      👥 {isEn
+                        ? `All ${pendingDoubleGuest.maxCap - pendingDoubleGuest.currentCount} Guests Entering`
+                        : `Wameingia Wote ${pendingDoubleGuest.maxCap - pendingDoubleGuest.currentCount}`}
+                    </span>
+                    <span className="bg-black/20 px-2 py-0.5 rounded-lg text-[10px] font-mono">
+                      {pendingDoubleGuest.maxCap}/{pendingDoubleGuest.maxCap}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingDoubleGuest(null);
+                      isProcessingRef.current = false;
+                      lockCodeRef.current = null;
+                    }}
+                    className="w-full py-2.5 px-4 bg-white/5 hover:bg-white/10 text-slate-300 font-bold rounded-xl text-xs cursor-pointer transition border border-white/10"
+                  >
+                    {isEn ? 'Cancel' : 'Ghairi'}
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
 
     </div>
   );

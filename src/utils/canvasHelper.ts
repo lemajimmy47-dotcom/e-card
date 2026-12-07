@@ -96,6 +96,63 @@ function getOrCreateQRImage(text: string, callback: (img: HTMLImageElement) => v
   preloadQRImage(text).then(callback);
 }
 
+export type CardOrientation = 'portrait' | 'landscape' | 'square';
+
+export function getCardDimensions(orientation?: CardOrientation, scaleFactor: number = 1) {
+  if (orientation === 'landscape') {
+    return {
+      baseW: 600,
+      baseH: 450,
+      width: Math.round(600 * scaleFactor),
+      height: Math.round(450 * scaleFactor),
+    };
+  }
+  if (orientation === 'square') {
+    return {
+      baseW: 600,
+      baseH: 600,
+      width: Math.round(600 * scaleFactor),
+      height: Math.round(600 * scaleFactor),
+    };
+  }
+  return {
+    baseW: 450,
+    baseH: 600,
+    width: Math.round(450 * scaleFactor),
+    height: Math.round(600 * scaleFactor),
+  };
+}
+
+function drawBackgroundImagePreserveAspect(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  w: number,
+  h: number
+) {
+  const iw = img.naturalWidth || img.width || w;
+  const ih = img.naturalHeight || img.height || h;
+  if (!iw || !ih) {
+    ctx.drawImage(img, 0, 0, w, h);
+    return;
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+
+  const imgRatio = iw / ih;
+  const canvasRatio = w / h;
+  const useCover = Math.abs(imgRatio - canvasRatio) <= 0.15;
+  const scale = useCover ? Math.max(w / iw, h / ih) : Math.min(w / iw, h / ih);
+  const drawW = iw * scale;
+  const drawH = ih * scale;
+  const dx = (w - drawW) / 2;
+  const dy = (h - drawH) / 2;
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+  ctx.restore();
+}
+
 export function drawCardToCanvas(
   canvas: HTMLCanvasElement,
   event: EventDetails,
@@ -126,7 +183,7 @@ export function drawCardToCanvas(
 
   // Render overlay items (Guest Name, QR Code, and Card Type Badge)
   const renderOverlays = () => {
-    const baseW = settings.orientation === 'landscape' ? 600 : 450;
+    const { baseW } = getCardDimensions(settings.orientation, 1);
     const scale = w / baseW;
     // 1. Draw Dynamic Guest Name
     ctx.save();
@@ -232,7 +289,7 @@ export function drawCardToCanvas(
     if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
       // Draw synchronously immediately! This prevents flickering and lag
       ctx.clearRect(0, 0, w, h);
-      ctx.drawImage(cachedImg, 0, 0, w, h);
+      drawBackgroundImagePreserveAspect(ctx, cachedImg, w, h);
       renderOverlays();
       if (onImageLoaded) onImageLoaded();
     } else {
@@ -244,7 +301,7 @@ export function drawCardToCanvas(
       
       img.onload = () => {
         ctx.clearRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
+        drawBackgroundImagePreserveAspect(ctx, img, w, h);
         renderOverlays();
         if (onImageLoaded) onImageLoaded();
       };
@@ -280,15 +337,25 @@ export function drawCardToCanvas(
     ctx.arc(w / 2, h / 2, Math.min(w, h) * 0.35, 0, Math.PI * 2);
     ctx.fill();
 
+    const isKipaimara =
+      (event.senderId || '').toUpperCase().includes('KIPAIMARA') ||
+      (event.eventType || '').toUpperCase().includes('KIPAIMARA') ||
+      (event.name || '').toLowerCase().includes('kipaimara');
+    const kipaimaraMode = event.smsTemplates?.kipaimaraMode || 'same_day';
+    const churchName = event.smsTemplates?.kipaimaraChurchName || '';
+    const serviceDate = event.smsTemplates?.kipaimaraServiceDate || '';
+    const serviceTime = event.smsTemplates?.kipaimaraServiceTime || '';
+    const mentionPriorService = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
+
     // 4. Draw Header/Header Quote
     ctx.fillStyle = settings.textColor;
     ctx.textAlign = 'center';
     ctx.font = `italic 300 ${h * 0.024}px "${settings.fontFamily || 'Inter'}", sans-serif`;
-    ctx.fillText("Mwaliko wa Kipekee", w / 2, h * 0.07);
+    ctx.fillText(isKipaimara ? "Mwaliko wa Kipaimara" : "Mwaliko wa Kipekee", w / 2, h * 0.07);
 
     // 5. Draw Sender ID & Title
     ctx.font = `bold ${h * 0.052}px "${settings.fontFamily || 'Inter'}", sans-serif`;
-    ctx.fillText(event.senderId || 'SEND OFF', w / 2, h * 0.15);
+    ctx.fillText(event.senderId || (isKipaimara ? 'KIPAIMARA' : 'SEND OFF'), w / 2, h * 0.15);
 
     // Decorator line
     ctx.strokeStyle = settings.textColor;
@@ -313,21 +380,45 @@ export function drawCardToCanvas(
     }
 
     ctx.font = `500 ${h * 0.024}px "${settings.fontFamily || 'Inter'}", sans-serif`;
-    ctx.fillText("Inakukaribisha katika sherehe ya", w / 2, h * 0.38);
+    const inviteIntro = isKipaimara
+      ? (kipaimaraMode === 'celebration_only'
+        ? "Inakukaribisha katika sherehe ya pongezi ya"
+        : "Inamshukuru Mungu na kukukaribisha katika")
+      : "Inakukaribisha katika sherehe ya";
+    ctx.fillText(inviteIntro, w / 2, h * 0.38);
 
     ctx.font = `bold italic ${h * 0.046}px "${settings.fontFamily || 'Inter'}", sans-serif`;
     ctx.fillText(event.name || "[Jina la Sherehe / Event Name]", w / 2, h * 0.44);
 
     // 7. Event Meta Info Panel (Time, Date, Place)
-    ctx.font = `bold ${h * 0.024}px "${settings.fontFamily || 'Inter'}", sans-serif`;
+    ctx.font = `bold ${h * 0.023}px "${settings.fontFamily || 'Inter'}", sans-serif`;
     ctx.fillStyle = settings.textColor;
-    ctx.fillText(`TAREHE: ${event.date || 'DD/MM/YYYY'}`, w / 2, h * 0.52);
-    ctx.fillText(`SAA: ${event.time || '12:00'} ${event.period || ''}`, w / 2, h * 0.56);
-    ctx.fillText(`UKUMBI: ${event.eventHallName || '[Jina la Ukumbi / Venue]'}`, w / 2, h * 0.60);
+    let metaY = h * 0.50;
+    const stepY = h * 0.036;
+
+    if (isKipaimara && kipaimaraMode === 'same_day' && (churchName || serviceTime)) {
+      ctx.fillText(`IBADA: ${churchName || 'Kanisani'}${serviceTime ? ` (${serviceTime})` : ''}`, w / 2, metaY);
+      metaY += stepY;
+    } else if (isKipaimara && kipaimaraMode === 'separate_dates' && (serviceDate || churchName)) {
+      ctx.fillText(`IBADA: ${serviceDate || ''}${serviceTime ? ` ${serviceTime}` : ''}${churchName ? ` - ${churchName}` : ''}`.trim(), w / 2, metaY);
+      metaY += stepY;
+    } else if (isKipaimara && kipaimaraMode === 'celebration_only' && mentionPriorService && serviceDate) {
+      ctx.font = `italic ${h * 0.020}px "${settings.fontFamily || 'Inter'}", sans-serif`;
+      ctx.fillText(`(Ibada ya Kipaimara ilifanyika: ${serviceDate})`, w / 2, metaY);
+      ctx.font = `bold ${h * 0.023}px "${settings.fontFamily || 'Inter'}", sans-serif`;
+      metaY += stepY;
+    }
+
+    ctx.fillText(`TAREHE${isKipaimara ? ' YA SHEREHE' : ''}: ${event.date || 'DD/MM/YYYY'}`, w / 2, metaY);
+    metaY += stepY;
+    ctx.fillText(`SAA: ${event.time || '12:00'} ${event.period || ''}`, w / 2, metaY);
+    metaY += stepY;
+    ctx.fillText(`UKUMBI: ${event.eventHallName || '[Jina la Ukumbi / Venue]'}`, w / 2, metaY);
+    metaY += stepY;
     
     if (event.dressCode) {
-      ctx.font = `italic ${h * 0.022}px "${settings.fontFamily || 'Inter'}", sans-serif`;
-      ctx.fillText(`Mavazi (Dress Code): ${event.dressCode}`, w / 2, h * 0.64);
+      ctx.font = `italic ${h * 0.021}px "${settings.fontFamily || 'Inter'}", sans-serif`;
+      ctx.fillText(`Mavazi (Dress Code): ${event.dressCode}`, w / 2, metaY);
     }
 
     renderOverlays();
@@ -376,9 +467,9 @@ export async function generateGuestCardImage(
 ): Promise<string> {
   return new Promise((resolve) => {
     const canvas = document.createElement('canvas');
-    const isLandscape = settings.orientation === 'landscape';
-    canvas.width = isLandscape ? 800 : 600;
-    canvas.height = isLandscape ? 600 : 800;
+    const dims = getCardDimensions(settings.orientation, 1.6);
+    canvas.width = dims.width;
+    canvas.height = dims.height;
 
     let resolved = false;
     const timeout = setTimeout(() => {
@@ -402,7 +493,7 @@ export async function generateGuestCardImage(
             resolved = true;
             clearTimeout(timeout);
             try {
-              const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
               resolve(dataUrl);
             } catch (e) {
               console.error("[canvasHelper] Error exporting canvas to dataUrl", e);

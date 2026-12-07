@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useMemo, useDeferredValue } from 'r
 import { motion, AnimatePresence } from 'motion/react';
 import { Users, UserPlus, FileSpreadsheet, Search, Check, FileText, ArrowRight, Eye, Trash2, X, Download, Upload, ArrowUpDown, ArrowUp, ArrowDown, LayoutGrid, ChevronLeft, ChevronRight, Image as ImageIcon, Printer, AlertTriangle, MessageCircle, Smartphone } from 'lucide-react';
 import { EventDetails, TemplateSettings, Guest } from '../types';
-import { drawCardToCanvas } from '../utils/canvasHelper';
+import { drawCardToCanvas, getCardDimensions } from '../utils/canvasHelper';
 import { useLanguage } from '../context/LanguageContext';
 import { isStatusSent } from '../utils/statusHelper';
 import { safeLocalStorage } from '../utils/storage';
@@ -57,9 +57,9 @@ function LazyGuestCardImage({ guest, event, settings, className }: LazyGuestCard
     let active = true;
     const canvas = document.createElement('canvas');
     // Scale factor 1.2 is lightweight and crystal clear for thumbnail grid cards, avoiding CPU freezing
-    const scaleFactor = 1.2;
-    canvas.width = (settings.orientation === 'landscape' ? 600 : 450) * scaleFactor;
-    canvas.height = (settings.orientation === 'landscape' ? 450 : 600) * scaleFactor;
+    const dims = getCardDimensions(settings.orientation, 1.2);
+    canvas.width = dims.width;
+    canvas.height = dims.height;
     
     const effectiveType = (!guest.cardType || guest.cardType.toUpperCase().trim() === 'UNCLASSIFIED') ? 'WAKWE' : guest.cardType;
     drawCardToCanvas(
@@ -105,9 +105,9 @@ function LazyGuestCardImage({ guest, event, settings, className }: LazyGuestCard
 
 const getCardImageUrlOnDemand = (g: Guest, event: EventDetails, settings: TemplateSettings): string => {
   const canvas = document.createElement('canvas');
-  const scaleFactor = 3;
-  canvas.width = (settings.orientation === 'landscape' ? 600 : 450) * scaleFactor;
-  canvas.height = (settings.orientation === 'landscape' ? 450 : 600) * scaleFactor;
+  const dims = getCardDimensions(settings.orientation, 3);
+  canvas.width = dims.width;
+  canvas.height = dims.height;
   const effectiveType = (!g.cardType || g.cardType.toUpperCase().trim() === 'UNCLASSIFIED') ? 'WAKWE' : g.cardType;
   drawCardToCanvas(
     canvas,
@@ -1229,7 +1229,7 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
 
           .card-image {
             width: 100%;
-            aspect-ratio: 3/4;
+            aspect-ratio: ${settings.orientation === 'landscape' ? '4/3' : (settings.orientation === 'square' ? '1/1' : '3/4')};
             object-fit: cover;
             border-radius: 10px;
             border: 1px solid rgba(0,0,0,0.06);
@@ -1704,9 +1704,129 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
 
       </div>
 
-      {/* Main Guests Grid Table */}
+      {/* Main Guests Grid Table & Mobile Card List */}
       <div className="border border-white/10 rounded-2xl overflow-hidden bg-white/5 text-xs">
-        <div className="overflow-x-auto max-h-[500px] overflow-y-auto custom-scrollbar">
+        {/* Mobile Guest Cards (Zero Horizontal Scroll) */}
+        <div className="md:hidden divide-y divide-white/10 max-h-[600px] overflow-y-auto custom-scrollbar">
+          {sortedGuests.length === 0 ? (
+            <div className="text-center py-10 px-4 text-slate-400 font-sans">
+              {searchTerm
+                ? (isEn ? `No guests found matching "${searchTerm}". Try another search.` : `Hakuna mgeni aliyepatikana kwa jina au namba "${searchTerm}". Jaribu neno jingine.`)
+                : (isEn ? "No guests found. Upload or add guests first to begin!" : "Hakuna mgeni aliyepatikana. Pakia au ongeza wageni kwanza kuanza!")}
+            </div>
+          ) : (
+            paginatedGuests.map((guest, rowIndex) => {
+              const itemSerial = (pageSize < sortedGuests.length ? (currentPage - 1) * pageSize : 0) + rowIndex + 1;
+              const isWa = waStatusMap.get(guest.id) ?? isEligibleWhatsAppNumber(guest.phone, guest);
+              return (
+                <div key={guest.id} className="p-3.5 space-y-2.5 hover:bg-white/5 transition-colors">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-mono text-slate-500">#{itemSerial}</span>
+                        <span className="font-bold text-white text-xs truncate">{guest.name}</span>
+                      </div>
+                      <div className="flex items-center gap-2 mt-1 text-[10.5px] font-mono text-slate-300 flex-wrap">
+                        <span>{guest.phone || (isEn ? 'No Phone' : 'Hakuna Simu')}</span>
+                        <span className="bg-blue-500/10 text-blue-300 border border-blue-500/20 font-bold px-1.5 py-0.5 rounded text-[9.5px]">
+                          {guest.code}
+                        </span>
+                      </div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${
+                      guest.cardType === 'DOUBLE' ? 'bg-blue-500/10 text-blue-400 border-blue-500/20' :
+                      guest.cardType === 'SINGLE' ? 'bg-purple-500/10 text-purple-400 border-purple-500/20' :
+                      (guest.cardType === 'WAKWE' || guest.cardType === 'UNCLASSIFIED') ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' :
+                      'bg-slate-500/10 text-slate-400 border-slate-500/20'
+                    }`}>
+                      {guest.cardType === 'UNCLASSIFIED' ? 'WAKWE' : (guest.cardType || 'WAKWE')}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {isWa ? (
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleWhatsAppStatus(guest.id, e)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 cursor-pointer"
+                        >
+                          <MessageCircle className="w-2.5 h-2.5 text-emerald-400" />
+                          <span>WhatsApp ✓</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleWhatsAppStatus(guest.id, e)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 cursor-pointer"
+                        >
+                          <Smartphone className="w-2.5 h-2.5 text-amber-300" />
+                          <span>🚫 SMS Tu</span>
+                        </button>
+                      )}
+
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                        guest.rsvpStatus === 'Atahudhuria' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' :
+                        guest.rsvpStatus === 'Hatahudhuria' ? 'bg-red-500/10 text-rose-300 border-red-500/20' :
+                        guest.rsvpStatus === 'Labda' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' :
+                        'bg-white/5 text-slate-400 border-white/10'
+                      }`}>
+                        {guest.rsvpStatus === 'Bado' || !guest.rsvpStatus ? 'Bado Jibu' : guest.rsvpStatus}
+                      </span>
+                    </div>
+
+                    <div className="inline-flex items-center gap-1 bg-white/5 border border-white/10 rounded-lg px-2 py-0.5">
+                      <span className="text-[9px] text-slate-400 font-mono">Max:</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="500"
+                        value={guest.maxGuests || (guest.cardType === 'DOUBLE' ? 2 : (guest.cardType === 'WAKWE' ? 2 : 1))}
+                        onChange={(e) => {
+                          const val = e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value, 10) || 1);
+                          handleUpdateGuestMaxGuests(guest.id, val);
+                        }}
+                        className="w-10 bg-transparent text-center font-mono font-extrabold text-amber-300 text-xs focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
+                    <div className="text-[10px] font-mono text-slate-400">
+                      <span className="text-blue-400">SMS:</span> {guest.smsCount || (isStatusSent(guest.smsStatus) ? 1 : 0)}
+                      <span className="mx-1.5">•</span>
+                      <span className="text-emerald-400">WA:</span> {guest.whatsappCount || (isStatusSent(guest.whatsappStatus) ? 1 : 0)}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => setPreviewGuest(guest)}
+                        className="px-2.5 py-1.5 bg-white/10 hover:bg-white/15 text-white rounded-lg transition cursor-pointer flex items-center gap-1 text-[10px] font-bold"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'Card' : 'Kadi'}</span>
+                      </button>
+                      <button
+                        onClick={() => handleStartEdit(guest)}
+                        className="px-2.5 py-1.5 bg-blue-500/15 hover:bg-blue-500/25 text-blue-300 rounded-lg transition cursor-pointer text-[10px] font-bold"
+                      >
+                        {isEn ? 'Edit' : 'Hariri'}
+                      </button>
+                      <button
+                        onClick={() => handleDeleteGuest(guest.id, guest.name)}
+                        className="p-1.5 bg-rose-500/20 hover:bg-rose-600 border border-rose-500/30 text-rose-300 hover:text-white rounded-lg transition cursor-pointer"
+                        title="Futa Mgeni"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto max-h-[500px] overflow-y-auto custom-scrollbar">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-white/5 text-slate-400 font-mono uppercase text-[9px] tracking-wider border-b border-white/10">
@@ -2504,13 +2624,22 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
               </div>
 
               {/* Dynamic canvas drawing preview */}
-              <div id="preview" className={`relative border-4 border-white/15 rounded-2xl shadow-xl overflow-hidden bg-white w-full ${settings.orientation === 'landscape' ? 'aspect-[4/3] max-w-[340px]' : 'aspect-[3/4] max-w-[280px]'}`}>
-                <canvas 
-                  ref={previewCanvasRef} 
-                  width={(settings.orientation === 'landscape' ? 600 : 450) * 3} 
-                  height={(settings.orientation === 'landscape' ? 450 : 600) * 3} 
-                  className="w-full h-auto block"
-                />
+              {(() => {
+                const modalDims = getCardDimensions(settings.orientation, 3);
+                const modalAspect =
+                  settings.orientation === 'landscape'
+                    ? 'aspect-[4/3] max-w-[360px]'
+                    : settings.orientation === 'square'
+                      ? 'aspect-square max-w-[330px]'
+                      : 'aspect-[3/4] max-w-[280px]';
+                return (
+                  <div id="preview" className={`relative border-4 border-white/15 rounded-2xl shadow-xl overflow-hidden bg-white w-full ${modalAspect}`}>
+                    <canvas 
+                      ref={previewCanvasRef} 
+                      width={modalDims.width} 
+                      height={modalDims.height} 
+                      className="w-full h-auto block"
+                    />
                 {/* Transparent 'PREVIEW MODE' watermark overlay */}
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center select-none z-30 overflow-hidden">
                   <div className="transform -rotate-45 border-3 border-slate-900/15 rounded-xl px-5 py-2 bg-white/10 shadow-inner backdrop-blur-[1px]">
@@ -2520,6 +2649,8 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
                   </div>
                 </div>
               </div>
+                );
+              })()}
 
               <div className="w-full flex gap-3 text-xs">
                 <button
@@ -2707,7 +2838,7 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
                             style={{ contentVisibility: 'auto', containIntrinsicSize: '200px 280px' }}
                             className="bg-white/5 border border-white/10 rounded-2xl p-2.5 flex flex-col space-y-2 hover:border-blue-500/40 hover:bg-white/10 transition group"
                           >
-                            <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[#faf8f5] shadow border border-white/5 select-none pointer-events-none">
+                            <div className={`relative rounded-xl overflow-hidden bg-[#faf8f5] shadow border border-white/5 select-none pointer-events-none ${settings.orientation === 'landscape' ? 'aspect-[4/3]' : (settings.orientation === 'square' ? 'aspect-square' : 'aspect-[3/4]')}`}>
                               <LazyGuestCardImage 
                                 guest={g} 
                                 event={event} 
@@ -2777,7 +2908,7 @@ export default function UploadGuests({ event, settings, guests, onUpdateGuests, 
 
                         {/* Slide Card visual wrapper */}
                         <div className="flex flex-col items-center space-y-3 shrink-0 max-w-sm w-full">
-                          <div className="relative aspect-[3/4] border-4 border-white/15 rounded-2xl shadow-2xl overflow-hidden bg-white w-full max-w-[270px]">
+                          <div className={`relative border-4 border-white/15 rounded-2xl shadow-2xl overflow-hidden bg-white w-full ${settings.orientation === 'landscape' ? 'aspect-[4/3] max-w-[340px]' : (settings.orientation === 'square' ? 'aspect-square max-w-[310px]' : 'aspect-[3/4] max-w-[270px]')}`}>
                             <LazyGuestCardImage 
                               guest={activeGuest} 
                               event={event} 

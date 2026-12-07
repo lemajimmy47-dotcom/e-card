@@ -6,6 +6,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { safeLocalStorage } from '../utils/storage';
 import { convertWebPToJpeg } from '../utils/imageUtils';
 import { isEligibleWhatsAppNumber } from '../utils/phoneUtils';
+import { compactSmsToMax3Parts, getSmsStats, MAX_SMS_3_PARTS_CHARS } from '../utils/smsUtils';
 
 interface Props {
   eventDetails: EventDetails;
@@ -286,30 +287,14 @@ Karibu sana!`);
           setSelectedFile(active.image_url || null);
         } else {
           setStdTitle(isEn ? 'Save The Date - Custom' : 'Save The Date - Maalum');
-          setStdTemplate(isEn ? `Hello {name}
-
-Please save the date for the upcoming {event_name} event on {date}.
-
-A formal invitation and admission card will reach you soon.
-
-View Card: {link}
-
-Contacts:
-- {contact_1_name}: {contact_1_phone}
-- {contact_2_name}: {contact_2_phone}
-
-You are warmly welcome!` : `Habari {name}
-
-Tafadhali hifadhi tarehe ya sherehe ya {event_name} itakayofanyika tarehe {date}.
-
-Mwaliko rasmi pamoja na kadi ya kiingilio utakufikia hivi karibuni.
-
-Tazama Kadi: {link}
-
-Mawasiliano:
-- {contact_1_name}: {contact_1_phone}
-- {contact_2_name}: {contact_2_phone}
-
+          setStdTemplate(isEn ? `Hello {name},
+Please save the date for {event_name} on {date}. Formal invitation & card coming soon.
+{link}
+Contacts: {contact_1_name} {contact_1_phone}, {contact_2_name} {contact_2_phone}
+Warmly welcome!` : `Habari {name},
+Tafadhali hifadhi tarehe ya {event_name} tarehe {date}. Mwaliko rasmi na kadi vitakufikia hivi karibuni.
+{link}
+Mawasiliano: {contact_1_name} {contact_1_phone}, {contact_2_name} {contact_2_phone}
 Karibu sana!`);
           setSelectedFile(null);
         }
@@ -482,12 +467,13 @@ Karibu sana!`);
       }
 
       if (stripLink) {
-        // Scrub any other URLs completely
+        // Scrub any other URLs completely and compact to <= 3 SMS parts (459 GSM-7 chars) for SMS Sender ID
         let cleaned = compiled.replace(/https?:\/\/[^\s]+/gi, "");
         cleaned = cleaned.replace(/[a-zA-Z0-9.-]+\.co\.tz[^\s]*/gi, "");
         cleaned = cleaned.replace(/[a-zA-Z0-9.-]+\.app[^\s]*/gi, "");
         cleaned = cleaned.replace(/[a-zA-Z0-9.-]+\.com[^\s]*/gi, "");
-        return cleaned.trim();
+        cleaned = cleaned.replace(/^(Tazama Kadi|View Card):\s*$/gim, "");
+        return compactSmsToMax3Parts(cleaned, MAX_SMS_3_PARTS_CHARS);
       }
       return compiled.trim();
     } catch (e) {
@@ -919,6 +905,28 @@ Karibu sana!`);
                 className="w-full bg-slate-900 border border-white/10 p-3.5 rounded-xl font-mono text-xs outline-none text-slate-200 leading-relaxed focus:border-rose-550/45 resize-none"
                 placeholder="Andika ujumbe hapa..."
               />
+              {(() => {
+                const { charLen, smsParts, isWithin3Parts } = getSmsStats(stdTemplate);
+                return (
+                  <div className="flex items-center justify-between text-[10px] font-mono pt-1">
+                    <span className={isWithin3Parts ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
+                      {charLen}/{MAX_SMS_3_PARTS_CHARS} Herufi • {smsParts}/3 SMS (Sender ID)
+                    </span>
+                    {!isWithin3Parts && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStdTemplate(compactSmsToMax3Parts(stdTemplate, MAX_SMS_3_PARTS_CHARS));
+                          setIsDirty(true);
+                        }}
+                        className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-[9.5px] font-bold cursor-pointer"
+                      >
+                        {isEn ? 'Shorten to 3 SMS' : 'Fupisha ziwe 3 SMS'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Database Sync Badge Alert */}

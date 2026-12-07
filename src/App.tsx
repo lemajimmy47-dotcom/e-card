@@ -57,6 +57,7 @@ import UploadGuests from './components/UploadGuests';
 import SendMessages from './components/SendMessages';
 import RSVPResponses from './components/RSVPResponses';
 import QRScanner from './components/QRScanner';
+import ScannerPortalPage from './components/ScannerPortalPage';
 import SMSGatewayConfig from './components/SMSGatewayConfig';
 import GitHubSyncConfig from './components/GitHubSyncConfig';
 import BackupManager from './components/BackupManager';
@@ -278,8 +279,10 @@ export default function App() {
           return parsed;
         }
       } else {
-        // Auto-login in development/preview environments to avoid blocking the user on first load
-        const isDevelopment = typeof window !== 'undefined' && (
+        // Auto-login in development/preview environments ONLY when not accessing a scoped portal link
+        const searchStr = typeof window !== 'undefined' ? (window.location.search || '') : '';
+        const isScopedExternal = searchStr.includes('st=') || searchStr.includes('scanner_token=') || searchStr.includes('invite=');
+        const isDevelopment = !isScopedExternal && typeof window !== 'undefined' && (
           window.location.hostname === 'localhost' || 
           window.location.hostname === '127.0.0.1' ||
           window.location.hostname.includes('ais-dev-') ||
@@ -316,6 +319,7 @@ export default function App() {
   const [guestDirectoryFilter, setGuestDirectoryFilter] = useState<'ALL' | 'ATTENDING' | 'DECLINED' | 'PENDING'>('ALL');
   const [sentListSearch, setSentListSearch] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showLanding, setShowLanding] = useState(() => {
     try {
       const search = typeof window !== 'undefined' ? window.location.search || '' : '';
@@ -385,6 +389,15 @@ export default function App() {
   const [portalEventId, setPortalEventId] = useState<string | null>(null);
   const [isScanOnlyPortal, setIsScanOnlyPortal] = useState(false);
   const [scanPortalEventId, setScanPortalEventId] = useState<string | null>(null);
+  const [scannerPortalToken, setScannerPortalToken] = useState<string | null>(() => {
+    try {
+      if (typeof window === 'undefined') return null;
+      const p = new URLSearchParams(window.location.search || '');
+      return p.get('st') || p.get('scanner_token');
+    } catch {
+      return null;
+    }
+  });
   const [uwalemiMemberParam, setUwalemiMemberParam] = useState<string | null>(null);
   const [uwalemiVoteToken, setUwalemiVoteToken] = useState<string | null>(null);
 
@@ -462,28 +475,27 @@ export default function App() {
       const stdParam = params.get('std') === 'true';
       const pledgeParam = params.get('pledge') === 'true';
       const portalParam = params.get('portal');
+      const scanTokenParam = params.get('st') || params.get('scanner_token');
       const scanParam = params.get('scan_mode') === 'true' || params.get('scan') === 'true';
-      const usernameParam = params.get('username') || params.get('user');
-      const passwordParam = params.get('password') || params.get('pass');
       const langParam = params.get('lang')?.toLowerCase();
 
       if (langParam === 'sw' || langParam === 'en') {
         setLanguage(langParam as any);
       }
 
-      const savedScannerMode = localStorage.getItem('eventcard_scanner_mode') === 'true';
-      if (usernameParam === 'scanner' && passwordParam) {
-        setIsScanOnlyPortal(true);
-        setScanPortalEventId(passwordParam);
-        safeLocalStorage.setItem('eventcard_scanner_mode', 'true');
-        safeLocalStorage.setItem('eventcard_scanner_event_id', passwordParam);
+      // Clear any stale legacy scanner localStorage keys
+      try {
+        localStorage.removeItem('eventcard_scanner_mode');
+        localStorage.removeItem('eventcard_scanner_event_id');
+      } catch {}
+
+      if (scanTokenParam) {
+        setScannerPortalToken(scanTokenParam);
         setShowLanding(false);
       } else if (scanParam) {
+        // Legacy ?scan_mode=true without cryptographic token is blocked for strong security
         setIsScanOnlyPortal(true);
-        setScanPortalEventId(eventIdParam);
-      } else if (savedScannerMode) {
-        setIsScanOnlyPortal(true);
-        setScanPortalEventId(localStorage.getItem('eventcard_scanner_event_id'));
+        setShowLanding(false);
       } else if (params.get('progress') === 'true' && eventIdParam) {
         setIsPublicReportPortal(true);
         setPortalEventId(eventIdParam);
@@ -622,7 +634,7 @@ export default function App() {
     if (templateSettings) {
       const isLegacyFlat = ('imageUrl' in templateSettings) && !('default' in templateSettings);
       if (isLegacyFlat) {
-        const { imageUrl, textColor, fontFamily, guestNameX, guestNameY, guestNameSize, guestNameColor, qrCodeX, qrCodeY, qrCodeSize, qrCodeColor, cardTypeX, cardTypeY, cardTypeSize, cardTypeColor, ...rest } = templateSettings as any;
+        const { imageUrl, textColor, fontFamily, guestNameX, guestNameY, guestNameSize, guestNameColor, qrCodeX, qrCodeY, qrCodeSize, qrCodeColor, cardTypeX, cardTypeY, cardTypeSize, cardTypeColor, orientation, ...rest } = templateSettings as any;
         updatedMap = {
           ...rest,
           default: {
@@ -641,11 +653,12 @@ export default function App() {
             cardTypeY: cardTypeY ?? 15,
             cardTypeSize: cardTypeSize ?? 14,
             cardTypeColor: cardTypeColor ?? '#fbbf24',
+            orientation: orientation || 'portrait',
           }
         };
       } else {
         updatedMap = { ...templateSettings as Record<string, any> };
-        const parentKeys = ['imageUrl', 'textColor', 'fontFamily', 'guestNameX', 'guestNameY', 'guestNameSize', 'guestNameColor', 'qrCodeX', 'qrCodeY', 'qrCodeSize', 'qrCodeColor', 'cardTypeX', 'cardTypeY', 'cardTypeSize', 'cardTypeColor'];
+        const parentKeys = ['imageUrl', 'textColor', 'fontFamily', 'guestNameX', 'guestNameY', 'guestNameSize', 'guestNameColor', 'qrCodeX', 'qrCodeY', 'qrCodeSize', 'qrCodeColor', 'cardTypeX', 'cardTypeY', 'cardTypeSize', 'cardTypeColor', 'orientation'];
         for (const k of parentKeys) {
           delete updatedMap[k];
         }
@@ -1183,82 +1196,22 @@ export default function App() {
     );
   }
 
+  if (scannerPortalToken) {
+    return <ScannerPortalPage token={scannerPortalToken} />;
+  }
+
   if (isScanOnlyPortal) {
-    if (isLoading && eventsList.length === 0) {
-      return (
-        <div className="min-h-screen bg-neutral-950 text-white flex flex-col items-center justify-center font-sans p-6 text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary mb-6"></div>
-          <p className="text-sm text-slate-350 font-bold uppercase tracking-widest animate-pulse">
-            {language === 'en' ? 'Loading Gate Scanner Terminal...' : 'Inasimamisha Kituo cha Skan...'}
-          </p>
-        </div>
-      );
-    }
-
-    const currentEvent = scanEventDetails;
-    if (!currentEvent) {
-      return (
-        <div className="min-h-screen bg-[#050b18] text-white flex flex-col items-center justify-center p-6 text-center font-sans">
-          <AlertTriangle className="w-16 h-16 text-rose-500 mb-4" />
-          <h2 className="text-xl font-black uppercase mb-2">
-            {language === 'en' ? 'Event Not Found' : 'Tukio halijapatikana'}
-          </h2>
-          <p className="text-xs text-slate-400 max-w-sm mb-6">
-            {language === 'en' 
-              ? 'No registered events found to scan. Please contact administration.' 
-              : 'Hakuna sherehe iliyopatikana kwenye mfumo kwa ajili ya kuskani.'}
-          </p>
-        </div>
-      );
-    }
-
     return (
-      <div className="min-h-screen bg-[#020617] text-white font-sans">
-        <header className="px-6 py-4 border-b border-white/5 bg-[#0b1328]/80 backdrop-blur-md sticky top-0 z-50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center border border-blue-500/20">
-              <QrCode className="w-5 h-5 text-blue-500 animate-pulse" />
-            </div>
-            <div>
-              <h1 className="text-sm font-black uppercase tracking-wider text-white">
-                {language === 'en' ? 'Gate Check-in Terminal' : 'Kituo cha Uhakiki Mlangoni'}
-              </h1>
-              <p className="text-[11px] uppercase font-bold tracking-widest text-slate-400">{currentEvent.name}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
-              <span className="flex h-2.5 w-2.5 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-450 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-              </span>
-              <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
-                {language === 'en' ? 'TERMINAL ACTIVE' : 'KITUO KIPO KAZINI'}
-              </span>
-            </div>
-
-            <button
-              onClick={() => {
-                localStorage.removeItem('eventcard_scanner_mode');
-                localStorage.removeItem('eventcard_scanner_event_id');
-                window.location.reload();
-              }}
-              className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-350 border border-rose-500/20 text-[10px] font-bold uppercase transition flex items-center gap-1.5 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{language === 'en' ? 'Exit' : 'Ondoka'}</span>
-            </button>
-          </div>
-        </header>
-
-        <div className="max-w-7xl mx-auto px-4 py-8">
-          <QRScanner 
-            guests={activeGuests} 
-            onUpdateGuests={updateGuests} 
-            event={currentEvent} 
-            isStandaloneOnly={true}
-          />
-        </div>
+      <div className="min-h-screen bg-[#020617] text-white flex flex-col items-center justify-center p-6 text-center font-sans">
+        <AlertTriangle className="w-16 h-16 text-amber-400 mb-4" />
+        <h2 className="text-xl font-black uppercase mb-2">
+          {language === 'en' ? 'Protected Link Required' : 'Inahitaji Link Salama Mpya'}
+        </h2>
+        <p className="text-xs text-slate-300 max-w-md leading-relaxed">
+          {language === 'en'
+            ? 'For strict privacy and security, legacy scanner links are disabled. Please ask the Event Organizer to generate a Protected Gate Link from the QR Scanner page.'
+            : 'Kwa sababu ya ulinzi mkali na usiri wa mfumo, link za zamani zimefungwa. Tafadhali muombe Msimamizi wa Sherehe akutengenezee Link Salama mpya kwenye ukurasa wa QR Scanner.'}
+        </p>
       </div>
     );
   }
@@ -1380,6 +1333,7 @@ export default function App() {
               const newEvent: EventDetails = {
                 id: Math.floor(100000 + Math.random() * 900000).toString(),
                 senderId: typeID,
+                eventType: typeID,
                 name: '',
                 date: '',
                 time: '',
@@ -1397,6 +1351,7 @@ export default function App() {
                 eventImgUrl: '',
                 contributionsEnabled: true,
                 fundraisingGoal: 5000000,
+                ...(typeID === 'KIPAIMARA' ? { smsTemplates: { kipaimaraMode: 'same_day' } } : {})
               };
               setDraftEvent(newEvent);
             }} 
@@ -2922,80 +2877,114 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Sidebar Navigation */}
+      {/* Mobile Sidebar Backdrop */}
+      {isMobileMenuOpen && (
+        <div
+          onClick={() => setIsMobileMenuOpen(false)}
+          className="fixed inset-0 bg-black/75 backdrop-blur-sm z-40 md:hidden cursor-pointer"
+        />
+      )}
+
+      {/* Sidebar Navigation (Slide-over drawer on mobile, collapsible sidebar on desktop) */}
       <aside 
-        className={`${isSidebarOpen ? 'w-64' : 'w-20'} h-full bg-[#050b18]/80 backdrop-blur-xl border-r border-white/10 transition-all duration-300 flex flex-col z-20 sticky left-0`}
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-[#050b18]/98 md:bg-[#050b18]/80 backdrop-blur-xl border-r border-white/10 transition-all duration-300 flex flex-col ${
+          isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        } md:translate-x-0 md:static md:z-20 ${isSidebarOpen ? 'md:w-64' : 'md:w-20'}`}
       >
         {/* Sidebar Logo Area */}
-        <div className="p-6 flex items-center justify-between">
-          {isSidebarOpen ? (
+        <div className="p-4 sm:p-6 flex items-center justify-between border-b border-white/5 md:border-none">
+          {(isSidebarOpen || isMobileMenuOpen) ? (
             <div className="flex items-center space-x-2">
-              <img src="/logo.png" alt="Event Card Logo" className="h-20 w-auto object-contain" />
+              <img src="/logo.png" alt="Event Card Logo" className="h-12 sm:h-20 w-auto object-contain" />
             </div>
           ) : (
-            <img src="/logo.png" alt="Event Card Icon" className="h-16 w-16 object-contain mx-auto" />
+            <img src="/logo.png" alt="Event Card Icon" className="h-14 w-14 object-contain mx-auto" />
           )}
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(false)}
+            className="md:hidden p-2 rounded-xl bg-white/5 border border-white/10 text-slate-300 hover:text-white cursor-pointer"
+            aria-label="Funga menyu"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         {/* Navigation Items */}
-        <nav className="flex-grow overflow-y-auto px-3 py-4 space-y-1 custom-scrollbar">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id as AppTab)}
-              className={`w-full flex items-center p-3 rounded-xl transition-all relative ${
-                activeTab === item.id 
-                  ? 'bg-blue-600/20 text-blue-400 border border-blue-500/20' 
-                  : 'text-slate-400 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <item.icon className={`w-5 h-5 ${isSidebarOpen ? 'mr-3' : 'mx-auto'}`} />
-              {isSidebarOpen && <span className="text-xs font-semibold">{item.label}</span>}
-              {item.badge && (
-                <span className={`absolute ${isSidebarOpen ? 'right-3' : 'top-1 right-1'} bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center animation-pulse`}>
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          ))}
+        <nav className="flex-grow overflow-y-auto px-3 py-3 sm:py-4 space-y-1 custom-scrollbar">
+          {navItems.map((item) => {
+            const showLabel = isSidebarOpen || isMobileMenuOpen;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveTab(item.id as AppTab);
+                  setIsMobileMenuOpen(false);
+                }}
+                className={`w-full flex items-center p-3 rounded-xl transition-all relative cursor-pointer ${
+                  activeTab === item.id 
+                    ? 'bg-blue-600/20 text-blue-400 border border-blue-500/20' 
+                    : 'text-slate-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <item.icon className={`w-5 h-5 shrink-0 ${showLabel ? 'mr-3' : 'mx-auto'}`} />
+                {showLabel && <span className="text-xs font-semibold truncate text-left">{item.label}</span>}
+                {item.badge && (
+                  <span className={`absolute ${showLabel ? 'right-3' : 'top-1 right-1'} bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center animation-pulse`}>
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
         {/* User Profile & Logout Area */}
         <div className="p-4 border-t border-white/10">
           <button 
-            onClick={handleLogout}
-            className="w-full flex items-center p-3 text-slate-400 hover:text-rose-400 hover:bg-rose-500/5 rounded-xl transition-all"
+            onClick={() => {
+              setIsMobileMenuOpen(false);
+              handleLogout();
+            }}
+            className="w-full flex items-center p-3 text-slate-400 hover:text-rose-400 hover:bg-rose-500/5 rounded-xl transition-all cursor-pointer"
           >
-            <LogOut className={`w-5 h-5 ${isSidebarOpen ? 'mr-3' : 'mx-auto'}`} />
-            {isSidebarOpen && <span className="text-xs font-semibold">{t('nav.logout')}</span>}
+            <LogOut className={`w-5 h-5 shrink-0 ${(isSidebarOpen || isMobileMenuOpen) ? 'mr-3' : 'mx-auto'}`} />
+            {(isSidebarOpen || isMobileMenuOpen) && <span className="text-xs font-semibold">{t('nav.logout')}</span>}
           </button>
         </div>
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-grow flex flex-col h-full overflow-hidden relative z-10">
+      <main className="flex-grow min-w-0 flex flex-col h-full overflow-hidden relative z-10">
         
         {/* Top bar header */}
-        <header className="h-16 bg-[#050b18]/40 backdrop-blur-md border-b border-white/10 px-6 flex items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center space-x-4">
+        <header className="h-14 sm:h-16 bg-[#050b18]/60 backdrop-blur-md border-b border-white/10 px-3 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-20 shrink-0">
+          <div className="flex items-center space-x-2 sm:space-x-4 min-w-0">
             <button 
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-2 hover:bg-white/5 rounded-lg text-slate-400 transition-colors"
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                  setIsMobileMenuOpen(!isMobileMenuOpen);
+                } else {
+                  setIsSidebarOpen(!isSidebarOpen);
+                }
+              }}
+              className="p-2 hover:bg-white/5 rounded-lg text-slate-300 hover:text-white transition-colors shrink-0 cursor-pointer"
+              aria-label="Menyu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-2">
-              <h2 className="font-bold text-sm tracking-tight capitalize">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="font-bold text-xs sm:text-sm tracking-tight capitalize truncate">
                 {activeTab.replace(/-/g, ' ')}
               </h2>
-              <div className="flex items-center gap-1 px-2 py-0.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/15 rounded-full text-[9px] font-bold font-mono tracking-wide shadow-sm shadow-emerald-950/20">
+              <div className="hidden sm:flex items-center gap-1 px-2 py-0.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/15 rounded-full text-[9px] font-bold font-mono tracking-wide shadow-sm shadow-emerald-950/20 shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                 <span>{language === 'sw' ? 'MUDA HALISI' : 'LIVE SYNC'}</span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center space-x-3.5">
+          <div className="flex items-center space-x-1.5 sm:space-x-3.5 shrink-0">
             {/* Device View Mode Switcher (Desktop, Tablet, Mobile) */}
             <div className="hidden sm:flex items-center bg-white/5 p-1 rounded-xl border border-white/10 gap-0.5 shadow-inner">
               <button
@@ -3042,16 +3031,16 @@ export default function App() {
             </div>
 
             {/* Language Selector in Header */}
-            <div className="flex bg-white/5 p-1 rounded-xl border border-white/10">
+            <div className="flex bg-white/5 p-0.5 sm:p-1 rounded-xl border border-white/10">
               <button 
                 onClick={() => setLanguage('sw')}
-                className={`px-3 py-1 text-[10px] font-bold rounded-lg transition-all ${language === 'sw' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}
+                className={`px-2 sm:px-3 py-1 text-[10px] font-bold rounded-lg transition-all cursor-pointer ${language === 'sw' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}
               >
                 SW
               </button>
               <button 
                 onClick={() => setLanguage('en')}
-                className={`px-3 py-1 text-[10px] font-bold rounded-lg transition-all ${language === 'en' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}
+                className={`px-2 sm:px-3 py-1 text-[10px] font-bold rounded-lg transition-all cursor-pointer ${language === 'en' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}
               >
                 EN
               </button>
@@ -3075,7 +3064,7 @@ export default function App() {
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 10 }}
-                    className="absolute right-0 mt-3 w-80 bg-slate-950/95 border border-white/10 rounded-2xl shadow-2xl p-4 z-50 space-y-3 backdrop-blur-md"
+                    className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-3 w-[calc(100vw-24px)] sm:w-80 bg-slate-950/95 border border-white/10 rounded-2xl shadow-2xl p-4 z-50 space-y-3 backdrop-blur-md"
                   >
                     <div className="flex items-center justify-between border-b border-white/5 pb-2">
                       <span className="text-xs font-bold text-white uppercase font-mono">{language === 'sw' ? 'Taarifa za Mfumo' : 'System Notifications'}</span>
@@ -3137,20 +3126,22 @@ export default function App() {
                 setIsQuickDrawerOpen(true);
                 setQuickDrawerSection('guest');
               }}
-              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-[10px] uppercase font-mono tracking-wider rounded-xl shadow-lg shadow-blue-900/20 flex items-center gap-1 transition cursor-pointer"
+              className="px-2.5 sm:px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-[10px] uppercase font-mono tracking-wider rounded-xl shadow-lg shadow-blue-900/20 flex items-center gap-1 transition cursor-pointer"
+              title={language === 'sw' ? 'Njia ya Mkato' : 'Quick Access'}
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>{language === 'sw' ? 'Njia ya Mkato' : 'Quick Access'}</span>
+              <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="hidden sm:inline">{language === 'sw' ? 'Njia ya Mkato' : 'Quick Access'}</span>
+              <span className="sm:hidden">+</span>
             </button>
 
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-500/20 to-purple-500/20 border border-white/10 flex items-center justify-center">
+            <div className="hidden sm:flex w-8 h-8 rounded-full bg-gradient-to-tr from-blue-500/20 to-purple-500/20 border border-white/10 items-center justify-center">
               <Users className="w-4 h-4 text-blue-400" />
             </div>
           </div>
         </header>
 
         {/* Tab Content Canvas */}
-        <div className="flex-grow overflow-y-auto p-2 sm:p-6 custom-scrollbar">
+        <div className="flex-grow overflow-y-auto overflow-x-hidden p-3 sm:p-6 pb-24 md:pb-6 custom-scrollbar">
           {deviceViewMode !== 'desktop' ? (
             <div className="flex flex-col items-center justify-start min-h-full py-2">
               {/* Device Mode Badge Header */}
@@ -3468,6 +3459,48 @@ export default function App() {
             </>
           )}
         </AnimatePresence>
+
+        {/* Mobile Bottom Navigation Bar */}
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#050b18]/95 backdrop-blur-xl border-t border-white/10 px-1 py-1.5 flex items-center justify-around shadow-[0_-8px_28px_rgba(0,0,0,0.65)]">
+          {[
+            { id: 'dashboard', icon: LayoutDashboard, label: language === 'sw' ? 'Mwanzo' : 'Home' },
+            { id: 'guests', icon: Users, label: language === 'sw' ? 'Wageni' : 'Guests' },
+            { id: 'send', icon: Send, label: language === 'sw' ? 'Tuma' : 'Send' },
+            { id: 'contributions', icon: CreditCard, label: language === 'sw' ? 'Michango' : 'Pledges' },
+            { id: 'scan', icon: QrCode, label: language === 'sw' ? 'Skani' : 'Scan' },
+          ].map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(item.id as AppTab);
+                  setIsMobileMenuOpen(false);
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl min-w-[54px] transition cursor-pointer ${
+                  isActive ? 'text-blue-400 bg-blue-500/10' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <item.icon className="w-4 h-4" />
+                <span className="text-[9.5px] font-bold leading-tight">{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(true)}
+            className={`relative flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl min-w-[54px] transition cursor-pointer ${
+              isMobileMenuOpen ? 'text-blue-400 bg-blue-500/10' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Menu className="w-4 h-4" />
+            <span className="text-[9.5px] font-bold leading-tight">{language === 'sw' ? 'Zaidi' : 'More'}</span>
+            {globalNotifications.some(n => !n.read) && (
+              <span className="absolute top-1 right-2.5 w-1.5 h-1.5 rounded-full bg-rose-500" />
+            )}
+          </button>
+        </nav>
       </main>
 
       {/* Global Floating AI Chatbot Assistant */}

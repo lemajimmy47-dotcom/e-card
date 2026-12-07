@@ -123,6 +123,8 @@ export async function ensureTablesExist(): Promise<void> {
         "rsvp_comment" text,
         "checked_in" boolean DEFAULT false,
         "checked_in_time" text,
+        "checked_in_count" integer DEFAULT 0,
+        "checked_in_times" jsonb,
         "photo_url" text,
         "card_image_url" text,
         "sms_count" integer DEFAULT 0,
@@ -237,6 +239,22 @@ export async function ensureTablesExist(): Promise<void> {
         "data" jsonb NOT NULL,
         "updated_at" timestamp DEFAULT now()
       );
+
+      CREATE TABLE IF NOT EXISTS "scanner_links" (
+        "id" text PRIMARY KEY,
+        "event_id" text REFERENCES "events"("id") ON DELETE CASCADE,
+        "label" text NOT NULL,
+        "token_hash" text NOT NULL,
+        "pin_hash" text,
+        "allow_rsvp" boolean DEFAULT true,
+        "allow_rsvp_edit" boolean DEFAULT false,
+        "mask_phones" boolean DEFAULT true,
+        "revoked" boolean DEFAULT false,
+        "expires_at" text,
+        "created_at" text,
+        "last_used_at" text,
+        "scan_count" integer DEFAULT 0
+      );
     `);
 
     // Ensure extra columns exist if upgrading from older schemas
@@ -254,6 +272,8 @@ export async function ensureTablesExist(): Promise<void> {
         ALTER TABLE "guests" ADD COLUMN IF NOT EXISTS "thank_you_whatsapp_status" text DEFAULT 'Sijatuma';
         ALTER TABLE "guests" ADD COLUMN IF NOT EXISTS "last_sent_channel" text;
         ALTER TABLE "guests" ADD COLUMN IF NOT EXISTS "last_sent_lang" text;
+        ALTER TABLE "guests" ADD COLUMN IF NOT EXISTS "checked_in_count" integer DEFAULT 0;
+        ALTER TABLE "guests" ADD COLUMN IF NOT EXISTS "checked_in_times" jsonb;
         ALTER TABLE "events" ADD COLUMN IF NOT EXISTS "venue_location" text;
         ALTER TABLE "events" ADD COLUMN IF NOT EXISTS "admin_alert_whatsapp_phone" text;
         ALTER TABLE "sms_gateway_settings" ADD COLUMN IF NOT EXISTS "admin_alert_whatsapp_phone" text;
@@ -386,6 +406,8 @@ export async function seedFromBackupFile(): Promise<boolean> {
           rsvpComment: g.rsvpComment ? String(g.rsvpComment) : null,
           checkedIn: g.checkedIn === true,
           checkedInTime: g.checkedInTime ? String(g.checkedInTime) : null,
+          checkedInCount: typeof g.checkedInCount === "number" ? g.checkedInCount : (g.checkedIn === true ? (String(g.cardType).toUpperCase().includes('DOUBLE') ? 2 : 1) : 0),
+          checkedInTimes: Array.isArray(g.checkedInTimes) ? g.checkedInTimes : (g.checkedInTime ? [String(g.checkedInTime)] : []),
           photoUrl: g.photoUrl ? String(g.photoUrl) : null,
           cardImageUrl: g.cardImageUrl ? String(g.cardImageUrl) : null,
           smsCount: typeof g.smsCount === "number" ? g.smsCount : 0,
@@ -581,6 +603,7 @@ export async function fetchFullStateFromDB(): Promise<any> {
     let sqlAuditLogs: any[] = [];
     let sqlUserAcc: any[] = [];
     let sqlUwalemi: any[] = [];
+    let sqlScannerLinks: any[] = [];
 
     const loadTables = async () => {
       sqlEvents = await db.select().from(schema.events);
@@ -594,6 +617,7 @@ export async function fetchFullStateFromDB(): Promise<any> {
       sqlAuditLogs = await db.select().from(schema.auditLogs);
       sqlUserAcc = await db.select().from(schema.userAccount);
       sqlUwalemi = await db.select().from(schema.uwalemiStateTable);
+      sqlScannerLinks = await db.select().from(schema.scannerLinks);
     };
 
     try {
@@ -684,6 +708,10 @@ export async function fetchFullStateFromDB(): Promise<any> {
         rsvpComment: g.rsvpComment || "",
         checkedIn: g.checkedIn || false,
         checkedInTime: g.checkedInTime || "",
+        checkedInCount: (typeof g.checkedInCount === "number" && g.checkedInCount > 0)
+          ? g.checkedInCount
+          : (g.checkedIn ? (String(g.cardType).toUpperCase().includes('DOUBLE') || String(g.cardType).toUpperCase().includes('COUPLE') ? Math.max(2, Number(g.maxGuests) || 2) : (Number(g.maxGuests) > 1 ? Number(g.maxGuests) : 1)) : 0),
+        checkedInTimes: Array.isArray(g.checkedInTimes) ? g.checkedInTimes : (g.checkedInTime ? [g.checkedInTime] : []),
         photoUrl: g.photoUrl || "",
         cardImageUrl: g.cardImageUrl || "",
         smsCount: g.smsCount || 0,
@@ -717,25 +745,26 @@ export async function fetchFullStateFromDB(): Promise<any> {
       status: r.status || "Pending",
     }));
 
-    // ReconstructtemplateSettings map
+    // Reconstruct templateSettings map
     const templateSettingsMap: any = {};
     for (const t of sqlTemplates) {
       templateSettingsMap[t.id] = {
         imageUrl: t.imageUrl,
         textColor: t.textColor || "#333333",
         fontFamily: t.fontFamily || "Inter",
-        guestNameX: t.guestNameX || 50,
-        guestNameY: t.guestNameY || 50,
-        guestNameSize: t.guestNameSize || 24,
+        guestNameX: t.guestNameX ?? 50,
+        guestNameY: t.guestNameY ?? 50,
+        guestNameSize: t.guestNameSize ?? 24,
         guestNameColor: t.guestNameColor || undefined,
-        qrCodeX: t.qrCodeX || 50,
-        qrCodeY: t.qrCodeY || 70,
-        qrCodeSize: t.qrCodeSize || 120,
+        qrCodeX: t.qrCodeX ?? 50,
+        qrCodeY: t.qrCodeY ?? 70,
+        qrCodeSize: t.qrCodeSize ?? 120,
         qrCodeColor: t.qrCodeColor || undefined,
-        cardTypeX: t.cardTypeX || 50,
-        cardTypeY: t.cardTypeY || 25,
-        cardTypeSize: t.cardTypeSize || 16,
+        cardTypeX: t.cardTypeX ?? 50,
+        cardTypeY: t.cardTypeY ?? 25,
+        cardTypeSize: t.cardTypeSize ?? 16,
         cardTypeColor: t.cardTypeColor || undefined,
+        orientation: (t.orientation === "landscape" || t.orientation === "square" || t.orientation === "portrait") ? t.orientation : "portrait",
       };
     }
 
@@ -840,6 +869,22 @@ export async function fetchFullStateFromDB(): Promise<any> {
       }
     }
 
+    const scannerLinks = sqlScannerLinks.map(l => ({
+      id: l.id,
+      eventId: l.eventId || "",
+      label: l.label || "Gate Scanner",
+      tokenHash: l.tokenHash,
+      pinHash: l.pinHash || undefined,
+      allowRsvp: l.allowRsvp !== false,
+      allowRsvpEdit: l.allowRsvpEdit === true,
+      maskPhones: l.maskPhones !== false,
+      revoked: l.revoked === true,
+      expiresAt: l.expiresAt || undefined,
+      createdAt: l.createdAt || "",
+      lastUsedAt: l.lastUsedAt || undefined,
+      scanCount: l.scanCount || 0,
+    }));
+
     return {
       eventsList,
       eventDetails: eventDetailsObj,
@@ -854,6 +899,7 @@ export async function fetchFullStateFromDB(): Promise<any> {
       auditLogs,
       userAccount,
       uwalemiState,
+      scannerLinks,
     };
   });
   } catch (dbErr: any) {
@@ -987,6 +1033,8 @@ export async function syncStateToRelationalDB(data: any): Promise<void> {
             rsvpComment: g.rsvpComment ? String(g.rsvpComment) : null,
             checkedIn: g.checkedIn === true,
             checkedInTime: g.checkedInTime ? String(g.checkedInTime) : null,
+            checkedInCount: typeof g.checkedInCount === "number" ? g.checkedInCount : (g.checkedIn === true ? (String(g.cardType).toUpperCase().includes('DOUBLE') ? 2 : 1) : 0),
+            checkedInTimes: Array.isArray(g.checkedInTimes) ? g.checkedInTimes : (g.checkedInTime ? [String(g.checkedInTime)] : []),
             photoUrl: g.photoUrl ? String(g.photoUrl) : null,
             cardImageUrl: g.cardImageUrl ? String(g.cardImageUrl) : null,
             smsCount: typeof g.smsCount === "number" ? g.smsCount : 0,
@@ -1045,6 +1093,8 @@ export async function syncStateToRelationalDB(data: any): Promise<void> {
               rsvpComment: sql`EXCLUDED.rsvp_comment`,
               checkedIn: sql`EXCLUDED.checked_in`,
               checkedInTime: sql`EXCLUDED.checked_in_time`,
+              checkedInCount: sql`EXCLUDED.checked_in_count`,
+              checkedInTimes: sql`EXCLUDED.checked_in_times`,
               photoUrl: sql`EXCLUDED.photo_url`,
               cardImageUrl: sql`EXCLUDED.card_image_url`,
               smsCount: sql`EXCLUDED.sms_count`,
@@ -1377,6 +1427,57 @@ export async function syncStateToRelationalDB(data: any): Promise<void> {
           updatedAt: sql`now()`,
         }
       });
+    }
+
+    // 3.13. Save Scoped Scanner Access Links to PostgreSQL
+    if (data.scannerLinks && Array.isArray(data.scannerLinks)) {
+      const activeIds = data.scannerLinks.map((l: any) => String(l.id)).filter(Boolean);
+      try {
+        if (activeIds.length > 0) {
+          await db.delete(schema.scannerLinks).where(notInArray(schema.scannerLinks.id, activeIds));
+        } else {
+          await db.delete(schema.scannerLinks);
+        }
+      } catch (delErr) {
+        console.error("[CloudSQL Sync] Failed to reconcile deleted scanner links:", delErr);
+      }
+
+      const values = data.scannerLinks
+        .filter((l: any) => l && l.id && l.tokenHash)
+        .map((l: any) => ({
+          id: String(l.id),
+          eventId: l.eventId ? String(l.eventId) : null,
+          label: String(l.label || "Gate Scanner"),
+          tokenHash: String(l.tokenHash),
+          pinHash: l.pinHash ? String(l.pinHash) : null,
+          allowRsvp: l.allowRsvp !== false,
+          allowRsvpEdit: l.allowRsvpEdit === true,
+          maskPhones: l.maskPhones !== false,
+          revoked: l.revoked === true,
+          expiresAt: l.expiresAt ? String(l.expiresAt) : null,
+          createdAt: l.createdAt ? String(l.createdAt) : new Date().toISOString(),
+          lastUsedAt: l.lastUsedAt ? String(l.lastUsedAt) : null,
+          scanCount: typeof l.scanCount === "number" ? l.scanCount : 0,
+        }));
+
+      if (values.length > 0) {
+        await db.insert(schema.scannerLinks).values(values).onConflictDoUpdate({
+          target: schema.scannerLinks.id,
+          set: {
+            eventId: sql`EXCLUDED.event_id`,
+            label: sql`EXCLUDED.label`,
+            tokenHash: sql`EXCLUDED.token_hash`,
+            pinHash: sql`EXCLUDED.pin_hash`,
+            allowRsvp: sql`EXCLUDED.allow_rsvp`,
+            allowRsvpEdit: sql`EXCLUDED.allow_rsvp_edit`,
+            maskPhones: sql`EXCLUDED.mask_phones`,
+            revoked: sql`EXCLUDED.revoked`,
+            expiresAt: sql`EXCLUDED.expires_at`,
+            lastUsedAt: sql`EXCLUDED.last_used_at`,
+            scanCount: sql`EXCLUDED.scan_count`,
+          },
+        });
+      }
     }
 
     console.log("[CloudSQL Core] State was successfully synchronized and written to PostgreSQL.");

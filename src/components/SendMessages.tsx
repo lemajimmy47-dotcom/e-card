@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Send, RefreshCw, CheckCircle, MessageCircle, AlertCircle, PlayCircle, ArrowRight, X, Clipboard, Check, ExternalLink, Smartphone, MessageSquare, Search, User, Filter, Zap, Clock, Eye, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
 import { EventDetails, Guest, TemplateSettings } from '../types';
-import { drawCardToCanvas, generateGuestCardImage, preloadImage } from '../utils/canvasHelper';
+import { drawCardToCanvas, generateGuestCardImage, getCardDimensions, preloadImage } from '../utils/canvasHelper';
 import { safeLocalStorage } from '../utils/storage';
 import { convertWebPToJpeg } from '../utils/imageUtils';
 import { isStatusSent } from '../utils/statusHelper';
 import { isEligibleWhatsAppNumber } from '../utils/phoneUtils';
+import { compactSmsToMax3Parts, getSmsStats, MAX_SMS_3_PARTS_CHARS } from '../utils/smsUtils';
 
 interface SendMessagesProps {
   event: EventDetails;
@@ -105,9 +106,9 @@ export default function SendMessages({ event, settings, guests, language, onUpda
     const guest = activeSendTarget.guest;
     const canvas = document.createElement('canvas');
     
-    const scaleFactor = 3;
-    canvas.width = (settings.orientation === 'landscape' ? 600 : 450) * scaleFactor;
-    canvas.height = (settings.orientation === 'landscape' ? 450 : 600) * scaleFactor;
+    const dims = getCardDimensions(settings.orientation, 3);
+    canvas.width = dims.width;
+    canvas.height = dims.height;
     setModalImageLoaded(false);
     drawCardToCanvas(
       canvas, 
@@ -242,7 +243,7 @@ Contacts:
 
 You are warmly welcome!`;
 
-  const newDefaultEn = `Hello {name},
+  const prevDefaultEn = `Hello {name},
 The family of {host_name} , are pleased to welcome you to join us for {event_name}.
 
 EVENT DETAILS
@@ -259,6 +260,15 @@ Contacts:
 - {contact_2_name}: {contact_2_phone}
 
 You are warmly welcome!`;
+
+  const newDefaultEn = `Hello {name},
+The family of {host_name} invites you to {event_name}.
+Date: {date} | Time: {time}
+Venue: {venue}
+Card: {card_number} ({card_type})
+{Link}
+Contacts: {contact_1_name} {contact_1_phone}, {contact_2_name} {contact_2_phone}
+Warmly welcome!`;
 
   const oldDefaultSw = `Habari {name},
 Familia ya {host_name} kwa kushirikiana na Kamati ya Maandalizi, wanayo furaha kubwa kukukaribisha kushiriki katika {event_name}.
@@ -321,7 +331,7 @@ Contact:
 
 You are warmly welcome.`;
 
-  const newDefaultSw = `Habari {name},
+  const prevDefaultSw = `Habari {name},
 Familia ya {host_name} , inayo furaha kubwa kukukaribisha kushiriki katika {event_name}.
 
 TAARIFA ZA SHEREHE
@@ -339,39 +349,152 @@ Mawasiliano:
 
 Karibu sana!`;
 
+  const newDefaultSw = `Habari {name},
+Familia ya {host_name} inakualika kwenye {event_name}.
+Tarehe: {date} | Muda: {time}
+Ukumbi: {venue}
+Kadi: {card_number} ({card_type})
+{Link}
+Mawasiliano: {contact_1_name} {contact_1_phone}, {contact_2_name} {contact_2_phone}
+Karibu sana!`;
+
+  const getKipaimaraModeForEvent = (ev?: EventDetails) => ev?.smsTemplates?.kipaimaraMode || 'same_day';
+  const checkIsKipaimaraEvent = (ev?: EventDetails) =>
+    Boolean(
+      ev &&
+      ((ev.senderId || '').toUpperCase().includes('KIPAIMARA') ||
+        (ev.eventType || '').toUpperCase().includes('KIPAIMARA') ||
+        (ev.name || '').toLowerCase().includes('kipaimara'))
+    );
+
+  const getDefaultInviteForEvent = (ev: EventDetails | undefined, lang: 'sw' | 'en'): string => {
+    if (!checkIsKipaimaraEvent(ev)) {
+      return lang === 'en' ? newDefaultEn : newDefaultSw;
+    }
+    const mode = getKipaimaraModeForEvent(ev);
+    if (lang === 'en') {
+      if (mode === 'celebration_only') {
+        return `Hello {name},
+The family of {host_name} thanks God{kipaimara_note} & invites you to {event_name}.
+Date: {date} | Time: {time}
+Venue: {venue}
+Card: {card_number} ({card_type})
+{Link}
+Contacts: {contact_1_name} {contact_1_phone}, {contact_2_name} {contact_2_phone}
+Welcome & God bless!`;
+      }
+      if (mode === 'separate_dates') {
+        return `Hello {name},
+The family of {host_name} invites you to the Confirmation & Celebration of {event_name}.
+{ratiba_ibada}
+Celebration: {date}, {time} at {venue}
+Card: {card_number} ({card_type})
+{Link}
+Contacts: {contact_1_name} {contact_1_phone}, {contact_2_name} {contact_2_phone}
+God bless!`;
+      }
+      return `Hello {name},
+The family of {host_name} invites you to the Confirmation & Celebration of {event_name}.
+Date: {date} | {ratiba_ibada}
+Reception: {venue} ({time})
+Card: {card_number} ({card_type})
+{Link}
+Contacts: {contact_1_name} {contact_1_phone}, {contact_2_name} {contact_2_phone}
+God bless!`;
+    }
+
+    if (mode === 'celebration_only') {
+      return `Habari {name},
+Familia ya {host_name} inamshukuru Mungu{kipaimara_note} na kukualika Sherehe ya {event_name}.
+Tarehe: {date} | Muda: {time}
+Ukumbi: {venue}
+Kadi: {card_number} ({card_type})
+{Link}
+Mawasiliano: {contact_1_name} {contact_1_phone}, {contact_2_name} {contact_2_phone}
+Karibu, Mungu akubariki!`;
+    }
+    if (mode === 'separate_dates') {
+      return `Habari {name},
+Familia ya {host_name} inakualika Ibada na Sherehe ya {event_name}.
+{ratiba_ibada}
+Sherehe: {date}, {time} - {venue}
+Kadi: {card_number} ({card_type})
+{Link}
+Mawasiliano: {contact_1_name} {contact_1_phone}, {contact_2_name} {contact_2_phone}
+Karibu, Mungu akubariki!`;
+    }
+    return `Habari {name},
+Familia ya {host_name} inakualika Ibada na Sherehe ya {event_name}.
+Tarehe: {date} | {ratiba_ibada}
+Ukumbi: {venue} ({time})
+Kadi: {card_number} ({card_type})
+{Link}
+Mawasiliano: {contact_1_name} {contact_1_phone}, {contact_2_name} {contact_2_phone}
+Karibu, Mungu akubariki!`;
+  };
+
+  const isSystemDefaultTemplate = (cleanText: string): boolean => {
+    const builtInDefaults = [
+      prevDefaultSw.trim(),
+      prevDefaultEn.trim(),
+      newDefaultSw.trim(),
+      newDefaultEn.trim(),
+      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'celebration_only' } }, 'sw').trim(),
+      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'same_day' } }, 'sw').trim(),
+      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'separate_dates' } }, 'sw').trim(),
+      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'celebration_only' } }, 'en').trim(),
+      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'same_day' } }, 'en').trim(),
+      getDefaultInviteForEvent({ ...(event || ({} as EventDetails)), senderId: 'KIPAIMARA', smsTemplates: { kipaimaraMode: 'separate_dates' } }, 'en').trim(),
+    ];
+    return (
+      builtInDefaults.includes(cleanText) ||
+      cleanText.includes('TAARIFA ZA SHEREHE') ||
+      cleanText.includes('EVENT DETAILS') ||
+      cleanText.includes('CELEBRATION DETAILS') ||
+      cleanText.includes('RATIBA YA TUKIO') ||
+      cleanText.includes('RATIBA YA MATUKIO') ||
+      cleanText.includes('EVENT SCHEDULE')
+    );
+  };
+
   const upgradeTemplate = (text: string | null | undefined, newText: string, oldTexts: string[]): string => {
     if (!text) return newText;
-    const cleanText = text.trim().replace(/\\r\\n/g, '\\n');
+    const cleanText = text.trim().replace(/\r\n/g, '\n');
     for (const oldText of oldTexts) {
-      if (cleanText === oldText.trim().replace(/\\r\\n/g, '\\n')) return newText;
+      if (cleanText === oldText.trim().replace(/\r\n/g, '\n')) return newText;
+    }
+    if (isSystemDefaultTemplate(cleanText)) {
+      return newText;
     }
     return text;
   };
 
   const [invitationTemplateSw, setInvitationTemplateSw] = useState<string>(() => {
+    const targetDefaultSw = getDefaultInviteForEvent(event, 'sw');
     const fromEvent = event?.smsTemplates?.invitationTemplateSw;
     if (fromEvent) {
-      return upgradeTemplate(fromEvent, newDefaultSw, [oldDefaultSw, oldDefaultSw2]);
+      return upgradeTemplate(fromEvent, targetDefaultSw, [oldDefaultSw, oldDefaultSw2, prevDefaultSw]);
     }
     const key = event?.id ? `kadi_message_template_${event.id}_sw_v2` : 'kadi_message_template_sw_v2';
     const saved = safeLocalStorage.getItem(key);
     if (saved) {
-      return upgradeTemplate(saved, newDefaultSw, [oldDefaultSw, oldDefaultSw2]);
+      return upgradeTemplate(saved, targetDefaultSw, [oldDefaultSw, oldDefaultSw2, prevDefaultSw]);
     }
-    return newDefaultSw;
+    return targetDefaultSw;
   });
 
   const [invitationTemplateEn, setInvitationTemplateEn] = useState<string>(() => {
+    const targetDefaultEn = getDefaultInviteForEvent(event, 'en');
     const fromEvent = event?.smsTemplates?.invitationTemplateEn;
     if (fromEvent) {
-      return upgradeTemplate(fromEvent, newDefaultEn, [oldDefaultEn, oldDefaultEn2]);
+      return upgradeTemplate(fromEvent, targetDefaultEn, [oldDefaultEn, oldDefaultEn2, prevDefaultEn]);
     }
     const key = event?.id ? `kadi_message_template_${event.id}_en_v2` : 'kadi_message_template_en_v2';
     const saved = safeLocalStorage.getItem(key);
     if (saved) {
-      return upgradeTemplate(saved, newDefaultEn, [oldDefaultEn, oldDefaultEn2]);
+      return upgradeTemplate(saved, targetDefaultEn, [oldDefaultEn, oldDefaultEn2, prevDefaultEn]);
     }
-    return newDefaultEn;
+    return targetDefaultEn;
   });
 
   const [isTemplateEditorOpen, setIsTemplateEditorOpen] = useState(false);
@@ -381,31 +504,33 @@ Karibu sana!`;
   // Sync state when event.id changes or database config updates
   useEffect(() => {
     if (event?.id) {
+      const targetDefaultSw = getDefaultInviteForEvent(event, 'sw');
       const savedSw = event.smsTemplates?.invitationTemplateSw || safeLocalStorage.getItem(`kadi_message_template_${event.id}_sw`);
       if (savedSw) {
-        setInvitationTemplateSw(upgradeTemplate(savedSw, newDefaultSw, [oldDefaultSw, oldDefaultSw2]));
+        setInvitationTemplateSw(upgradeTemplate(savedSw, targetDefaultSw, [oldDefaultSw, oldDefaultSw2, prevDefaultSw]));
       } else {
         const fallbackSw = safeLocalStorage.getItem('kadi_message_template_sw') || safeLocalStorage.getItem('kadi_message_template');
-        if (fallbackSw) {
-          setInvitationTemplateSw(upgradeTemplate(fallbackSw, newDefaultSw, [oldDefaultSw, oldDefaultSw2]));
+        if (fallbackSw && !checkIsKipaimaraEvent(event)) {
+          setInvitationTemplateSw(upgradeTemplate(fallbackSw, targetDefaultSw, [oldDefaultSw, oldDefaultSw2, prevDefaultSw]));
         } else {
-          setInvitationTemplateSw(newDefaultSw);
+          setInvitationTemplateSw(targetDefaultSw);
         }
       }
 
+      const targetDefaultEn = getDefaultInviteForEvent(event, 'en');
       const savedEn = event.smsTemplates?.invitationTemplateEn || safeLocalStorage.getItem(`kadi_message_template_${event.id}_en`);
       if (savedEn) {
-        setInvitationTemplateEn(upgradeTemplate(savedEn, newDefaultEn, [oldDefaultEn, oldDefaultEn2]));
+        setInvitationTemplateEn(upgradeTemplate(savedEn, targetDefaultEn, [oldDefaultEn, oldDefaultEn2, prevDefaultEn]));
       } else {
         const fallbackEn = safeLocalStorage.getItem('kadi_message_template_en');
-        if (fallbackEn) {
-          setInvitationTemplateEn(upgradeTemplate(fallbackEn, newDefaultEn, [oldDefaultEn, oldDefaultEn2]));
+        if (fallbackEn && !checkIsKipaimaraEvent(event)) {
+          setInvitationTemplateEn(upgradeTemplate(fallbackEn, targetDefaultEn, [oldDefaultEn, oldDefaultEn2, prevDefaultEn]));
         } else {
-          setInvitationTemplateEn(newDefaultEn);
+          setInvitationTemplateEn(targetDefaultEn);
         }
       }
     }
-  }, [event?.id, event?.smsTemplates]);
+  }, [event?.id, event?.smsTemplates, event?.senderId, event?.eventType]);
 
   const handleSaveTemplate = (overrides?: Partial<{
     meetingVenue: string;
@@ -499,6 +624,11 @@ Karibu sana!`;
   const isOldThankYouSw = (txt: string | null | undefined): boolean => {
     if (!txt) return true;
     if (txt.includes('kuhudhuria') || txt.includes('Mawasiliano:') || !txt.includes('0653578184')) return true;
+    if (
+      txt.includes('shukrani za dhati kwa upendo, mchango, maombi na ushirikiano wako') ||
+      txt.includes('Ushiriki wako umefanya sherehe yetu kuwa ya kipekee') ||
+      txt.includes('Pata kadi za kisasa za kidijitali za QR Code, mfumo wa kukumbusha michango')
+    ) return true;
     if (txt.includes('SAMWELY ALEXANDER MLAY') || txt.includes('Manase Mlay') || txt.includes('Mwamakimbula')) return true;
     return false;
   };
@@ -531,47 +661,26 @@ Karibu sana!`;
   const isOldThankYouEn = (txt: string | null | undefined): boolean => {
     if (!txt) return true;
     if (txt.includes('attending') || txt.includes('Contacts:') || !txt.includes('0653578184')) return true;
+    if (txt.includes('DIGITAL INVITATION CARDS & SMS') || txt.includes('express our deepest gratitude for your love, support, prayers')) return true;
     if (txt.includes('SAMWELY ALEXANDER MLAY') || txt.includes('Manase Mlay') || txt.includes('Mwamakimbula')) return true;
     return false;
   };
 
   const defaultThankYouSwText = `Habari {name},
 
-Familia ya {hostName} inapenda kutoa shukrani za dhati kwa upendo, mchango, maombi na ushirikiano wako katika kufanikisha {eventName}. Ushiriki wako umefanya sherehe yetu kuwa ya kipekee na yenye mafanikio makubwa.
+Familia ya {hostName} inakushukuru sana kwa upendo, mchango, maombi na ushirikiano wako kufanikisha {eventName}. Mungu akubariki!
 
-Asante sana na Mungu akubariki!
-
-----------------
 * HUDUMA YA KADI ZA KIDIJITALI & SMS
-Unatayarisha Harusi, Sendoff au Sherehe? Pata kadi za kisasa za kidijitali za QR Code, mfumo wa kukumbusha michango na kutuma SMS za mialiko kwa bei nafuu kabisa!
-Piga / WhatsApp: 0653578184`;
+Unatayarisha Harusi, Sendoff au Sherehe? Pata kadi za QR Code, ukumbusho wa michango & SMS za mialiko kwa bei nafuu! Piga/WA: 0653578184`;
 
   const defaultThankYouEnText = `Hello {name},
+The family of {hostName} sincerely thanks you for your love, prayers & support in making {eventName} a success. God bless you!
+--
+Digital QR Cards & Bulk SMS: Call/WA 0653578184`;
 
-The family of {hostName} would like to express our deepest gratitude for your love, support, prayers, and contributions in making {eventName} a wonderful success. Your participation made our celebration truly special and blessed.
+  const defaultReminderSwText = `Habari {name}, tunakukumbusha kuhudhuria {event_name} LEO tarehe {date}. Usisahau kadi yako ya mwaliko! Kwa msaada wasiliana nasi. Asante - EVENT CARD`;
 
-Thank you very much and God bless you!
-
-----------------
-* DIGITAL INVITATION CARDS & SMS
-Planning a Wedding, Sendoff, or Event? Get modern digital QR Code cards, contribution reminder system, and bulk SMS services at very affordable rates!
-Call / WhatsApp: 0653578184`;
-
-  const defaultReminderSwText = `Habari ndugu {name},
-
-Tunapenda kukukumbusha kuhusu kuhudhuria katika {event_name} itakayofanyika LEO tarehe {date}.
-
-Tafadhali usisahau kadi yako ya mwaliko! Ukipata changamoto yoyote kuhusu kadi usisite kuwasiliana nasi.
-
-Asante - EVENT CARD`;
-
-  const defaultReminderEnText = `Hello {name},
-
-We would like to remind you to attend {event_name} taking place TODAY on {date}.
-
-Please do not forget your invitation card! If you experience any issues regarding your card, please feel free to contact us.
-
-Thank you - EVENT CARD`;
+  const defaultReminderEnText = `Hello {name}, reminder to attend {event_name} TODAY on {date}. Please bring your invitation card! Contact us if you need help. Thank you - EVENT CARD`;
 
   const [reminderTemplateSw, setReminderTemplateSw] = useState<string>(() => {
     const fromEvent = event?.smsTemplates?.reminderTemplateSw;
@@ -651,26 +760,16 @@ Thank you - EVENT CARD`;
   }, [reminderTemplateSw, reminderTemplateEn, event?.id]);
 
   const defaultMeetingSwText = `Habari {name},
-
-Tunakukumbusha na kukukaribisha kwenye kikao cha maandalizi ya {eventName}.
-
-Mahali: {ukumbi_kikao}
-Siku: {siku_kikao}, tarehe {tarehe_kikao}
-Muda: Kuanzia {muda_kikao}
-
-Mnakaribishwa wote na tuwahi kwa wakati. Uwepo wako ni muhimu sana katika kufanikisha shughuli hii.
-Kwa mawasiliano: {mwasiliano}`;
+Karibu kikao cha maandalizi ya {eventName}.
+Ukumbi: {ukumbi_kikao}
+Siku: {siku_kikao}, {tarehe_kikao} saa {muda_kikao}
+Tujitahidi kuwahi. Mawasiliano: {mwasiliano}`;
 
   const defaultMeetingEnText = `Hello {name},
-
-We warmly remind and invite you to the preparation meeting for {eventName}.
-
+You are invited to the prep meeting for {eventName}.
 Venue: {ukumbi_kikao}
-Day: {siku_kikao}, date {tarehe_kikao}
-Time: Starting from {muda_kikao}
-
-You are all welcome and please arrive on time. Your presence is very important for the success of this event.
-For inquiries: {mwasiliano}`;
+Day: {siku_kikao}, {tarehe_kikao} at {muda_kikao}
+Please be on time. Inquiries: {mwasiliano}`;
 
   const [meetingVenue, setMeetingVenue] = useState<string>(() => {
     if (event?.smsTemplates?.meetingVenue) return event.smsTemplates.meetingVenue;
@@ -926,29 +1025,11 @@ For inquiries: {mwasiliano}`;
   };
 
    const executeResetTemplate = () => {
-      if (messageType === 'thank-you') {
+    if (messageType === 'thank-you') {
       if (language === 'en') {
-        setThankYouTemplateEn(`Hello {name},
-
-The family of {host_name} would like to express our deepest gratitude for your love, support, prayers, and contribution in making {event_name} a wonderful success. Your participation made our celebration truly special and blessed.
-
-Thank you very much and God bless you!
-
-----------------
-* DIGITAL INVITATION CARDS & SMS
-Planning a Wedding, Sendoff, or Event? Get modern digital QR Code cards, contribution reminder system, and bulk SMS services at very affordable rates!
-Call / WhatsApp: 0653578184`);
+        setThankYouTemplateEn(defaultThankYouEnText);
       } else {
-        setThankYouTemplateSw(`Habari {name},
-
-Familia ya {host_name} inapenda kutoa shukrani za dhati kwa upendo, mchango, maombi na ushirikiano wako katika kufanikisha {event_name}. Ushiriki wako umefanya sherehe yetu kuwa ya kipekee na yenye mafanikio makubwa.
-
-Asante sana na Mungu akubariki!
-
-----------------
-* HUDUMA YA KADI ZA KIDIJITALI & SMS
-Unatayarisha Harusi, Sendoff au Sherehe? Pata kadi za kisasa za kidijitali za QR Code, mfumo wa kukumbusha michango na kutuma SMS za mialiko kwa bei nafuu kabisa!
-Piga / WhatsApp: 0653578184`);
+        setThankYouTemplateSw(defaultThankYouSwText);
       }
     } else if (messageType === 'meeting') {
       if (language === 'en') {
@@ -964,41 +1045,9 @@ Piga / WhatsApp: 0653578184`);
       }
     } else {
       if (language === 'en') {
-        setInvitationTemplateEn(`Hello {name},
-The family of {host_name} , are pleased to welcome you to join us for {event_name}.
-
-EVENT DETAILS
-Date: {date}
-Venue: {venue}
-Time: {time}
-Card No: {card_number}
-Card Type: {card_type}
-
-{Link}
-
-Contacts:
-- {contact_1_name}: {contact_1_phone}
-- {contact_2_name}: {contact_2_phone}
-
-You are warmly welcome!`);
+        setInvitationTemplateEn(getDefaultInviteForEvent(event, 'en'));
       } else {
-        setInvitationTemplateSw(`Habari {name},
-Familia ya {host_name} , inayo furaha kubwa kukukaribisha kushiriki katika {event_name}.
-
-TAARIFA ZA SHEREHE
-Tarehe: {date}
-Ukumbi: {venue}
-Muda: {time}
-Kadi Na: {card_number}
-Aina ya Kadi: {card_type}
-
-{Link}
-
-Mawasiliano:
-- {contact_1_name}: {contact_1_phone}
-- {contact_2_name}: {contact_2_phone}
-
-Karibu sana!`);
+        setInvitationTemplateSw(getDefaultInviteForEvent(event, 'sw'));
       }
     }
   };
@@ -1263,6 +1312,44 @@ Karibu sana!`);
     const resolvedEventName = (event.title || event.name || (isEn ? "Our Event" : "Sherehe yetu")).trim();
     const resolvedHostName = (event.hostName || (isEn ? "Our Family" : "Familia yetu")).trim();
 
+    const kipaimaraMode = getKipaimaraModeForEvent(event);
+    const kipaimaraChurch = (event.smsTemplates?.kipaimaraChurchName || '').trim();
+    const kipaimaraServiceDate = (event.smsTemplates?.kipaimaraServiceDate || '').trim();
+    const kipaimaraServiceTime = (event.smsTemplates?.kipaimaraServiceTime || '').trim();
+    const kipaimaraCandidate = (event.smsTemplates?.kipaimaraCandidateName || resolvedEventName).trim();
+    const mentionPriorService = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
+
+    const formatKipaimaraDate = (d: string) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+        const [y, m, day] = d.split('-');
+        return `${day}.${m}.${y}`;
+      }
+      return d;
+    };
+
+    const kipaimaraNote =
+      kipaimaraMode === 'celebration_only' && mentionPriorService && kipaimaraServiceDate
+        ? (isEn
+            ? ` for the grace of Confirmation (service held on ${formatKipaimaraDate(kipaimaraServiceDate)})`
+            : ` kwa neema ya Kipaimara (ibada iliyofanyika tar ${formatKipaimaraDate(kipaimaraServiceDate)})`)
+        : '';
+
+    let ratibaIbada = '';
+    if (kipaimaraMode === 'same_day' && (kipaimaraChurch || kipaimaraServiceTime)) {
+      ratibaIbada = isEn
+        ? `Church Service: ${kipaimaraChurch || 'At Church'}${kipaimaraServiceTime ? ` (${kipaimaraServiceTime})` : ''}`
+        : `Ibada Kanisani: ${kipaimaraChurch || 'Kanisani'}${kipaimaraServiceTime ? ` (${kipaimaraServiceTime})` : ''}`;
+    } else if (kipaimaraMode === 'separate_dates' && (kipaimaraServiceDate || kipaimaraChurch || kipaimaraServiceTime)) {
+      const formattedSvcDate = kipaimaraServiceDate ? formatKipaimaraDate(kipaimaraServiceDate) : '';
+      ratibaIbada = isEn
+        ? `Church Service: ${[formattedSvcDate, kipaimaraServiceTime, kipaimaraChurch].filter(Boolean).join(' • ')}`
+        : `Ibada Kanisani: ${[formattedSvcDate, kipaimaraServiceTime, kipaimaraChurch].filter(Boolean).join(' • ')}`;
+    }
+
+    if (!ratibaIbada) {
+      text = text.replace(/\n\{ratiba_ibada\}/g, '').replace(/\{ratiba_ibada\}\n/g, '');
+    }
+
     const replacements: { [key: string]: string } = {
       '{mgeni}': g.name,
       '{name}': g.name,
@@ -1414,6 +1501,13 @@ Karibu sana!`);
       '{muda_kikao}': (meetingTime || 'saa 10:00 jioni').trim(),
       '{meetingTime}': (meetingTime || 'saa 10:00 jioni').trim(),
       '{meeting_time}': (meetingTime || 'saa 10:00 jioni').trim(),
+      '{kipaimara_note}': kipaimaraNote,
+      '{ratiba_ibada}': ratibaIbada,
+      '{kanisa}': kipaimaraChurch,
+      '{church}': kipaimaraChurch,
+      '{tarehe_ibada}': kipaimaraServiceDate ? formatKipaimaraDate(kipaimaraServiceDate) : '',
+      '{muda_ibada}': kipaimaraServiceTime,
+      '{mkipaimara}': kipaimaraCandidate,
       '{contact_3_name}': event.contact3Name || "",
       '{contact_3_phone}': event.contact3 || ""
     };
@@ -1456,8 +1550,8 @@ Karibu sana!`);
       .replace(/[•●▪]/g, '*')
       .trim();
 
-    if (isSms && finalText.length > 1600) {
-      finalText = finalText.slice(0, 1597) + "...";
+    if (isSms) {
+      finalText = compactSmsToMax3Parts(finalText, MAX_SMS_3_PARTS_CHARS);
     }
     return finalText;
   };
@@ -1610,6 +1704,35 @@ Karibu sana!`);
         const isEn = language === 'en';
         const resolvedEventName = (event.title || event.name || (isEn ? "Our Event" : "Sherehe yetu")).trim();
         const resolvedHostName = (event.hostName || (isEn ? "Our Family" : "Familia yetu")).trim();
+        const kMode = getKipaimaraModeForEvent(event);
+        const kChurch = (event.smsTemplates?.kipaimaraChurchName || '').trim();
+        const kSvcDate = (event.smsTemplates?.kipaimaraServiceDate || '').trim();
+        const kSvcTime = (event.smsTemplates?.kipaimaraServiceTime || '').trim();
+        const kMentionPrior = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
+        const fmtKDate = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('.') : d);
+
+        let metaEventName = resolvedEventName;
+        if (checkIsKipaimaraEvent(event) && messageType === 'invitation') {
+          if (kMode === 'celebration_only') {
+            const base = /^(sherehe\s+ya|celebration)/i.test(resolvedEventName)
+              ? resolvedEventName
+              : (isEn ? `Confirmation Celebration of ${resolvedEventName}` : `Sherehe ya Pongezi ya ${resolvedEventName}`);
+            metaEventName = kMentionPrior && kSvcDate
+              ? `${base} (${isEn ? 'service on' : 'ibada tar'} ${fmtKDate(kSvcDate)})`
+              : base;
+          } else if (kMode === 'same_day' || kMode === 'separate_dates') {
+            metaEventName = /^(ibada|confirmation)/i.test(resolvedEventName)
+              ? resolvedEventName
+              : (isEn ? `Confirmation Service & Celebration of ${resolvedEventName}` : `Ibada na Sherehe ya ${resolvedEventName}`);
+          }
+        }
+
+        const baseVenueStr = event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe"));
+        const metaVenueStr = (checkIsKipaimaraEvent(event) && messageType === 'invitation' && kMode !== 'celebration_only' && (kChurch || kSvcTime || kSvcDate))
+          ? `${baseVenueStr} | ${isEn ? 'Service' : 'Ibada'}: ${[kMode === 'separate_dates' && kSvcDate ? fmtKDate(kSvcDate) : '', kSvcTime, kChurch].filter(Boolean).join(' ')}`
+          : baseVenueStr;
 
         const replacements: { [key: string]: string } = {
           '{mgeni}': target.name,
@@ -1626,16 +1749,16 @@ Karibu sana!`);
           '{{2}}': resolvedHostName,
           '{2}': resolvedHostName,
           '{{host_name}}': resolvedHostName,
-          '{sherehe}': resolvedEventName,
-          '{event_name}': resolvedEventName,
-          '{eventName}': resolvedEventName,
-          '{eventTitle}': resolvedEventName,
-          '{title}': resolvedEventName,
-          '{tukio}': resolvedEventName,
-          '{Tukio}': resolvedEventName,
-          '{{3}}': resolvedEventName,
-          '{3}': resolvedEventName,
-          '{{event_name}}': resolvedEventName,
+          '{sherehe}': metaEventName,
+          '{event_name}': metaEventName,
+          '{eventName}': metaEventName,
+          '{eventTitle}': metaEventName,
+          '{title}': metaEventName,
+          '{tukio}': metaEventName,
+          '{Tukio}': metaEventName,
+          '{{3}}': metaEventName,
+          '{3}': metaEventName,
+          '{{event_name}}': metaEventName,
           '{tarehe}': event.date || "26/11/2026",
           '{date}': event.date || "26/11/2026",
           '{eventDate}': event.date || "26/11/2026",
@@ -1645,24 +1768,12 @@ Karibu sana!`);
           '{muda}': `${event.time || "12:00"} ${formattedPeriod}`,
           '{time}': `${event.time || "12:00"} ${formattedPeriod}`,
           '{eventTime}': `${event.time || "12:00"} ${formattedPeriod}`,
-          '{{5}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-          '{5}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-          '{{venue}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-          '{ukumbi}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-          '{venue}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-          '{eventHall}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-            ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-            : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+          '{{5}}': metaVenueStr,
+          '{5}': metaVenueStr,
+          '{{venue}}': metaVenueStr,
+          '{ukumbi}': metaVenueStr,
+          '{venue}': metaVenueStr,
+          '{eventHall}': metaVenueStr,
           '{mahali}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
           '{mahali_ukumbi}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
           '{location}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
@@ -1724,7 +1835,18 @@ Karibu sana!`);
         const regex = /\{\{[0-9]+\}\}|\{\{[a-zA-Z0-9_\-Hh]+\}\}|\{[a-zA-Z0-9_\-Hh]+\}/g;
         const matches = (rawTemplate.match(regex) || []).filter(match => {
           const lower = match.toLowerCase();
-          return !lower.includes('link') && !lower.includes('kiungo') && !lower.includes('url');
+          return (
+            !lower.includes('link') &&
+            !lower.includes('kiungo') &&
+            !lower.includes('url') &&
+            !lower.includes('kipaimara_note') &&
+            !lower.includes('ratiba_ibada') &&
+            lower !== '{kanisa}' &&
+            lower !== '{church}' &&
+            lower !== '{tarehe_ibada}' &&
+            lower !== '{muda_ibada}' &&
+            lower !== '{mkipaimara}'
+          );
         });
         templateParams = matches.map(match => {
           const val = replacements[match];
@@ -1943,6 +2065,35 @@ Karibu sana!`);
       const isEn = language === 'en';
       const resolvedEventName = (event.title || event.name || (isEn ? "Our Event" : "Sherehe yetu")).trim();
       const resolvedHostName = (event.hostName || (isEn ? "Our Family" : "Familia yetu")).trim();
+      const kModeBulk = getKipaimaraModeForEvent(event);
+      const kChurchBulk = (event.smsTemplates?.kipaimaraChurchName || '').trim();
+      const kSvcDateBulk = (event.smsTemplates?.kipaimaraServiceDate || '').trim();
+      const kSvcTimeBulk = (event.smsTemplates?.kipaimaraServiceTime || '').trim();
+      const kMentionPriorBulk = Boolean(event.smsTemplates?.kipaimaraMentionPriorService);
+      const fmtKDateBulk = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('.') : d);
+
+      let metaEventNameBulk = resolvedEventName;
+      if (checkIsKipaimaraEvent(event) && messageType === 'invitation') {
+        if (kModeBulk === 'celebration_only') {
+          const base = /^(sherehe\s+ya|celebration)/i.test(resolvedEventName)
+            ? resolvedEventName
+            : (isEn ? `Confirmation Celebration of ${resolvedEventName}` : `Sherehe ya Pongezi ya ${resolvedEventName}`);
+          metaEventNameBulk = kMentionPriorBulk && kSvcDateBulk
+            ? `${base} (${isEn ? 'service on' : 'ibada tar'} ${fmtKDateBulk(kSvcDateBulk)})`
+            : base;
+        } else if (kModeBulk === 'same_day' || kModeBulk === 'separate_dates') {
+          metaEventNameBulk = /^(ibada|confirmation)/i.test(resolvedEventName)
+            ? resolvedEventName
+            : (isEn ? `Confirmation Service & Celebration of ${resolvedEventName}` : `Ibada na Sherehe ya ${resolvedEventName}`);
+        }
+      }
+
+      const baseVenueBulk = event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
+        ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
+        : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe"));
+      const metaVenueBulk = (checkIsKipaimaraEvent(event) && messageType === 'invitation' && kModeBulk !== 'celebration_only' && (kChurchBulk || kSvcTimeBulk || kSvcDateBulk))
+        ? `${baseVenueBulk} | ${isEn ? 'Service' : 'Ibada'}: ${[kModeBulk === 'separate_dates' && kSvcDateBulk ? fmtKDateBulk(kSvcDateBulk) : '', kSvcTimeBulk, kChurchBulk].filter(Boolean).join(' ')}`
+        : baseVenueBulk;
 
       const replacements: { [key: string]: string } = {
         '{mgeni}': guest.name,
@@ -1959,16 +2110,16 @@ Karibu sana!`);
         '{{2}}': resolvedHostName,
         '{2}': resolvedHostName,
         '{{host_name}}': resolvedHostName,
-        '{sherehe}': resolvedEventName,
-        '{event_name}': resolvedEventName,
-        '{eventName}': resolvedEventName,
-        '{eventTitle}': resolvedEventName,
-        '{title}': resolvedEventName,
-        '{tukio}': resolvedEventName,
-        '{Tukio}': resolvedEventName,
-        '{{3}}': resolvedEventName,
-        '{3}': resolvedEventName,
-        '{{event_name}}': resolvedEventName,
+        '{sherehe}': metaEventNameBulk,
+        '{event_name}': metaEventNameBulk,
+        '{eventName}': metaEventNameBulk,
+        '{eventTitle}': metaEventNameBulk,
+        '{title}': metaEventNameBulk,
+        '{tukio}': metaEventNameBulk,
+        '{Tukio}': metaEventNameBulk,
+        '{{3}}': metaEventNameBulk,
+        '{3}': metaEventNameBulk,
+        '{{event_name}}': metaEventNameBulk,
         '{tarehe}': event.date || "26/11/2026",
         '{date}': event.date || "26/11/2026",
         '{eventDate}': event.date || "26/11/2026",
@@ -1978,24 +2129,12 @@ Karibu sana!`);
         '{muda}': `${event.time || "12:00"} ${formattedPeriod}`,
         '{time}': `${event.time || "12:00"} ${formattedPeriod}`,
         '{eventTime}': `${event.time || "12:00"} ${formattedPeriod}`,
-        '{{5}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-        '{5}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-        '{{venue}}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-        '{ukumbi}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-        '{venue}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
-        '{eventHall}': event.venueLocation && event.venueLocation.trim() && !event.eventHallName?.toLowerCase().includes(event.venueLocation.trim().toLowerCase())
-          ? `${event.eventHallName || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")} (${event.venueLocation.trim()})`
-          : (event.eventHallName || event.venueLocation || (isEn ? "Event Hall" : "Ukumbi wa Sherehe")),
+        '{{5}}': metaVenueBulk,
+        '{5}': metaVenueBulk,
+        '{{venue}}': metaVenueBulk,
+        '{ukumbi}': metaVenueBulk,
+        '{venue}': metaVenueBulk,
+        '{eventHall}': metaVenueBulk,
         '{mahali}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
         '{mahali_ukumbi}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
         '{location}': event.venueLocation || (isEn ? "Venue Location" : "Mahali pa Ukumbi"),
@@ -2057,7 +2196,18 @@ Karibu sana!`);
       const regex = /\{\{[0-9]+\}\}|\{\{[a-zA-Z0-9_\-Hh]+\}\}|\{[a-zA-Z0-9_\-Hh]+\}/g;
       const matches = (rawTemplate.match(regex) || []).filter(match => {
         const lower = match.toLowerCase();
-        return !lower.includes('link') && !lower.includes('kiungo') && !lower.includes('url');
+        return (
+          !lower.includes('link') &&
+          !lower.includes('kiungo') &&
+          !lower.includes('url') &&
+          !lower.includes('kipaimara_note') &&
+          !lower.includes('ratiba_ibada') &&
+          lower !== '{kanisa}' &&
+          lower !== '{church}' &&
+          lower !== '{tarehe_ibada}' &&
+          lower !== '{muda_ibada}' &&
+          lower !== '{mkipaimara}'
+        );
       });
       templateParams = matches.map(match => {
         const val = replacements[match];
@@ -3237,50 +3387,44 @@ Asante - EVENT CARD`;
               placeholder={messageType === 'thank-you' ? "Andika ujumbe wa shukrani..." : messageType === 'meeting' ? "Andika ujumbe wa kukumbusha kikao..." : "Andika mwaliko wako wa mgeni..."}
             />
 
-            {/* SMS Length & Character Limit Counter Indicator */}
+            {/* SMS Length & 3-SMS Sender ID Limit Counter Indicator */}
             {(() => {
-              const charLen = activeTemplateValue.length;
-              const smsParts = charLen <= 160 ? 1 : (charLen <= 306 ? 2 : (charLen <= 459 ? 3 : Math.ceil(charLen / 153)));
-              const isOverLimit = charLen > 1600;
+              const { charLen, smsParts, isWithin3Parts } = getSmsStats(activeTemplateValue);
+              const isOverLimit = !isWithin3Parts;
               return (
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between text-[10px] font-mono gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className={`px-2 py-0.5 rounded-md font-bold ${
-                        isOverLimit 
-                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' 
-                          : charLen > 1000 
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' 
+                        isOverLimit
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                           : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                       }`}>
-                        {charLen} / 1600 Herufi
+                        {charLen} / {MAX_SMS_3_PARTS_CHARS} Herufi
                       </span>
-                      <span className="text-slate-400 font-medium">
-                        (Sawa na SMS {smsParts} {smsParts === 1 ? 'part' : 'parts'})
+                      <span className={`font-bold ${smsParts <= 3 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                        (SMS {smsParts} / 3 Max Sender ID)
                       </span>
+                      {isOverLimit && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTemplateValue(compactSmsToMax3Parts(activeTemplateValue, MAX_SMS_3_PARTS_CHARS))}
+                          className="px-2 py-0.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[9.5px] font-bold transition cursor-pointer"
+                        >
+                          {isEn ? 'Shorten to 3 SMS' : 'Fupisha ziwe 3 SMS'}
+                        </button>
+                      )}
                     </div>
                     {isOverLimit ? (
                       <span className="text-amber-400 font-bold flex items-center gap-1">
-                        ⚠️ Ujumbe umezidi kiwango cha juu cha SMS 10
+                        Ujumbe utafupishwa hadi SMS 3 ukipotumwa kwa SMS Sender ID
                       </span>
                     ) : (
-                      <span className="text-slate-500 text-[9px]">
-                        Kikomo cha Meseji.co.tz ni herufi 1600
+                      <span className="text-emerald-400/90 text-[9px] font-bold">
+                        Inatosha kwenye SMS {smsParts} (Max 3 SMS Sender ID)
                       </span>
                     )}
                   </div>
-
-                  {isOverLimit && (
-                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[10.5px] leading-relaxed flex items-start gap-2">
-                      <span className="text-base leading-none">⚠️</span>
-                      <div>
-                        <strong>Ujumbe wako umezidi herufi 1600 ({charLen} herufi):</strong>
-                        <p className="mt-0.5 text-amber-300/90 text-[10px]">
-                          Meseji.co.tz inakubali SMS isiyozidi herufi 1600 (takriban kurasa 10 za SMS). Tafadhali punguza ujumbe wako kidogo ili uweze kutumwa salama.
-                        </p>
-                      </div>
-                    </div>
-                  )}
                 </div>
               );
             })()}
@@ -3448,8 +3592,7 @@ Asante - EVENT CARD`;
                   previewChannel === 'sms',
                   previewChannel === 'whatsapp' || sendSmsLink
                 );
-                const charLen = formattedText.length;
-                const smsParts = charLen <= 160 ? 1 : (charLen <= 306 ? 2 : (charLen <= 459 ? 3 : Math.ceil(charLen / 153)));
+                const { charLen, smsParts } = getSmsStats(formattedText);
 
                 return (
                   <div className="space-y-2 flex-grow flex flex-col">
@@ -3461,8 +3604,8 @@ Asante - EVENT CARD`;
                             <Smartphone className="w-3 h-3" />
                             <span>{isEn ? "Recipient:" : "Mpokeaji:"} {targetGuest.phone}</span>
                           </span>
-                          <span className="bg-blue-500/10 text-blue-300 px-1.5 py-0.5 rounded border border-blue-500/20">
-                            {charLen} herufi • {smsParts} SMS {smsParts > 1 ? 'Parts' : 'Part'}
+                          <span className="bg-emerald-500/10 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                            {charLen}/{MAX_SMS_3_PARTS_CHARS} herufi • {smsParts}/3 SMS
                           </span>
                         </>
                       ) : (
@@ -3654,7 +3797,172 @@ Asante - EVENT CARD`;
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Dispatch Cards (Zero Horizontal Scroll) */}
+          <div className="md:hidden divide-y divide-white/10">
+            {filteredGuests.length === 0 ? (
+              <div className="px-4 py-10 text-center text-slate-400">
+                {searchQuery ? (
+                  <div className="flex flex-col items-center justify-center space-y-2">
+                    <Search className="w-7 h-7 text-slate-500 opacity-60" />
+                    <p className="font-semibold text-slate-300 text-xs">
+                      {isEn ? `No guests found matching "${searchQuery}"` : `Hakuna mgeni aliyepatikana kwa utafutaji wa "${searchQuery}"`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => { setSearchQuery(''); setStatusFilter('all'); }}
+                      className="text-xs text-blue-400 hover:text-blue-300 underline font-semibold cursor-pointer pt-1"
+                    >
+                      {isEn ? "Clear search filter" : "Futa utafutaji & onyesha wageni wote"}
+                    </button>
+                  </div>
+                ) : messageType === 'save_the_date' ? (
+                  <span className="italic text-slate-500">
+                    {isEn ? 'No guests confirmed attendance yet. Save the Date is sent to attending guests only.' : 'Hakuna wageni waliothibitisha kuhudhuria bado. Save the Date inatumwa kwa wale walioweka "Atahudhuria" pekee.'}
+                  </span>
+                ) : (
+                  <span className="italic text-slate-500">
+                    {isEn ? 'No guests found.' : 'Hakuna wageni waliopatikana.'}
+                  </span>
+                )}
+              </div>
+            ) : (
+              filteredGuests.map((guest) => {
+                const smsStatus = getGuestSmsStatus(guest);
+                const waStatus = getGuestWhatsappStatus(guest);
+                const isSmsSent = isStatusSent(smsStatus);
+                const isWaSent = isStatusSent(waStatus);
+                const hasWa = isEligibleWhatsAppNumber(guest.phone, guest);
+
+                return (
+                  <div key={guest.id} className="p-3.5 space-y-2.5 hover:bg-white/5 transition">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-white text-xs truncate">{guest.name}</p>
+                        {renderDeliveryIndicator(guest)}
+                        <div className="flex items-center gap-2 mt-1 flex-wrap">
+                          <span className="text-[10.5px] font-mono text-slate-300">{guest.phone}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleWhatsAppStatus(guest.id, e)}
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8.5px] font-bold border cursor-pointer ${
+                              hasWa
+                                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            }`}
+                          >
+                            <span>{hasWa ? 'WhatsApp ✓' : '🚫 SMS Tu'}</span>
+                          </button>
+                        </div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${
+                        guest.rsvpStatus === 'Atahudhuria'
+                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                          : guest.rsvpStatus === 'Hatahudhuria'
+                            ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                            : 'bg-white/5 text-slate-400 border-white/10'
+                      }`}>
+                        {guest.rsvpStatus}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSingleStatus(guest.id, 'sms')}
+                        className={`px-2 py-0.5 rounded-full text-[9px] font-bold border cursor-pointer ${
+                          isSmsSent
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                            : 'bg-white/5 text-slate-400 border-white/10'
+                        }`}
+                      >
+                        SMS: {smsStatus} {isSmsSent ? `(${guest.smsCount || 1})` : ''}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSingleStatus(guest.id, 'whatsapp')}
+                        className={`px-2 py-0.5 rounded-full text-[9px] font-bold border cursor-pointer ${
+                          isWaSent
+                            ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
+                            : 'bg-white/5 text-slate-400 border-white/10'
+                        }`}
+                      >
+                        WA: {waStatus} {isWaSent ? `(${guest.whatsappCount || 1})` : ''}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center flex-wrap gap-1.5 pt-1 border-t border-white/5 font-bold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewModalGuest(guest);
+                          setPreviewModalChannel('sms');
+                        }}
+                        className="px-2.5 py-1.5 bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 rounded-lg text-[10px] flex items-center gap-1 cursor-pointer"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>{isEn ? 'Preview' : 'Hakiki'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStartEdit(guest)}
+                        className="px-2.5 py-1.5 bg-blue-500/10 text-blue-300 rounded-lg text-[10px] cursor-pointer"
+                      >
+                        {isEn ? 'Edit' : 'Hariri'}
+                      </button>
+                      {isSmsSent && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetSingleGuest(guest.id, 'sms')}
+                          className="px-2 py-1.5 bg-blue-500/10 text-blue-300 border border-blue-500/20 rounded-lg text-[10px] cursor-pointer"
+                        >
+                          Reset SMS
+                        </button>
+                      )}
+                      {isWaSent && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetSingleGuest(guest.id, 'whatsapp')}
+                          className="px-2 py-1.5 bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 rounded-lg text-[10px] cursor-pointer"
+                        >
+                          Reset WA
+                        </button>
+                      )}
+                      <div className="flex items-center gap-1.5 ml-auto">
+                        <button
+                          type="button"
+                          onClick={() => handleSendSingle(guest.id, 'sms')}
+                          disabled={isSendingAll}
+                          className={`px-3 py-1.5 border rounded-lg font-bold text-[10.5px] cursor-pointer ${
+                            isSmsSent
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                              : 'bg-white/5 text-emerald-400 border-white/10'
+                          }`}
+                        >
+                          {isSmsSent ? 'SMS ↺' : 'SMS'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSendSingle(guest.id, 'whatsapp')}
+                          disabled={isSendingAll}
+                          className={`px-3 py-1.5 border rounded-lg font-bold text-[10.5px] cursor-pointer ${
+                            !hasWa
+                              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                              : isWaSent
+                                ? 'bg-blue-500/15 text-blue-300 border-blue-500/30'
+                                : 'bg-white/5 text-blue-400 border-white/10'
+                          }`}
+                        >
+                          {!hasWa ? 'WA 🚫' : isWaSent ? 'WA ↺' : 'WA'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-white/5 text-slate-400 font-mono uppercase text-[9px] border-b border-white/10">
@@ -4517,8 +4825,7 @@ Asante - EVENT CARD`;
                     previewModalChannel === 'sms',
                     previewModalChannel === 'whatsapp' || sendSmsLink
                   );
-                  const charLen = modalText.length;
-                  const smsParts = charLen <= 160 ? 1 : (charLen <= 306 ? 2 : (charLen <= 459 ? 3 : Math.ceil(charLen / 153)));
+                  const { charLen, smsParts } = getSmsStats(modalText);
 
                   return (
                     <div className="space-y-3">
@@ -4542,13 +4849,13 @@ Asante - EVENT CARD`;
                       {previewModalChannel === 'sms' ? (
                         <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-200 text-[10.5px] flex items-center justify-between font-mono">
                           <span>
-                            Herufi: <strong>{charLen}</strong> / 1600
+                            Herufi: <strong>{charLen}</strong> / {MAX_SMS_3_PARTS_CHARS}
                           </span>
                           <span>
-                            Gharama: <strong>{smsParts} SMS {smsParts > 1 ? 'parts' : 'part'}</strong>
+                            Gharama: <strong>{smsParts} / 3 SMS</strong>
                           </span>
                           <span className="text-emerald-300 font-bold">
-                            {sendSmsLink ? "SMS 2 (Link Ipo)" : "SMS 1 (Text-Only)"}
+                            {sendSmsLink ? "SMS 2 (Link Ipo)" : "Sender ID Ready"}
                           </span>
                         </div>
                       ) : (

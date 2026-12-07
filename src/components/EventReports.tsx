@@ -139,7 +139,9 @@ export default function EventReports({
   const checkedInWakwe = useMemo(() => checkedInGuests.filter(g => g.cardType === 'WAKWE' || g.cardType === 'UNCLASSIFIED').length, [checkedInGuests]);
   const expectedButNotArrived = Math.max(0, attendingCount - checkedInCount);
   const arrivedPax = checkedInGuests.reduce((acc, curr) => {
-    const count = getGuestPax(curr);
+    const count = typeof curr.checkedInCount === 'number' && curr.checkedInCount > 0
+      ? curr.checkedInCount
+      : getGuestPax(curr);
     return acc + count;
   }, 0);
 
@@ -2038,8 +2040,52 @@ export default function EventReports({
               </span>
             </div>
 
-            {/* Master registration card database table */}
-            <div className="overflow-x-auto rounded-2xl border border-white/5 bg-slate-950/40">
+            {/* Master registration card database table & Mobile Cards */}
+            <div className="md:hidden space-y-2">
+              {filteredGuests.length === 0 ? (
+                <div className="py-10 text-center text-slate-500 uppercase tracking-widest text-[9.5px] bg-slate-950/40 rounded-2xl border border-white/5">
+                  Hakuna kadi ya mgeni inayolingana na utafutaji wako.
+                </div>
+              ) : (
+                filteredGuests.map((g, idx) => (
+                  <div key={g.id} className="p-3.5 rounded-2xl border border-white/10 bg-slate-950/60 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold uppercase text-slate-100 text-xs truncate">
+                          <span className="text-slate-500 font-mono mr-1.5">#{idx + 1}</span>
+                          {g.name}
+                        </div>
+                        <div className="text-[10.5px] text-slate-400 font-mono mt-0.5">{g.phone || '-'}</div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded text-[9px] font-bold border bg-blue-500/10 text-blue-300 border-blue-400/20 shrink-0">
+                        {g.cardType || 'SINGLE'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-white/5">
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                        g.rsvpStatus === 'Atahudhuria' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' :
+                        g.rsvpStatus === 'Hatahudhuria' ? 'bg-red-500/10 text-rose-400 border-red-500/20' :
+                        g.rsvpStatus === 'Labda' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' :
+                        'bg-white/5 text-slate-400 border-white/10'
+                      }`}>
+                        RSVP: {g.rsvpStatus || 'Bado'}
+                      </span>
+                      {g.checkedIn ? (
+                        <span className="inline-flex items-center text-[10px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-lg">
+                          <Check className="w-3 h-3 mr-1" /> Arrived {g.checkedInTime ? `(${g.checkedInTime})` : ''}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold text-slate-500 bg-slate-900 border border-white/5 px-2 py-0.5 rounded-lg">
+                          Absent
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto rounded-2xl border border-white/5 bg-slate-950/40">
               <table className="w-full text-left border-collapse font-sans text-xs">
                 <thead>
                   <tr className="bg-white/5 border-b border-white/10 text-slate-400 font-mono text-[9px] uppercase tracking-wider">
@@ -2310,7 +2356,34 @@ export default function EventReports({
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-white/5 bg-slate-950/40">
+            <div className="md:hidden space-y-2">
+              {filteredGuests.length === 0 ? (
+                <div className="py-8 px-4 text-center text-slate-500 bg-slate-950/40 rounded-2xl border border-white/5">
+                  {language === 'sw' ? 'Mungu ni Mwema! Hakuna mtu anayedaiwa sasa hivi.' : 'Awesome! Outstanding balance is entirely clear.'}
+                </div>
+              ) : (
+                filteredGuests.map((g, idx) => {
+                  const bal = (g.pledgeAmount || 0) - (g.paidAmount || 0);
+                  return (
+                    <div key={g.id} className="p-3.5 rounded-2xl border border-white/10 bg-slate-950/60 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-bold uppercase text-slate-100 truncate">
+                          <span className="text-slate-500 mr-1.5">#{idx + 1}</span>
+                          {g.name}
+                        </div>
+                        <span className="text-rose-400 font-extrabold shrink-0">Deni: TZS {bal.toLocaleString()}</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-[10.5px] text-slate-400 pt-1 border-t border-white/5">
+                        <div>Ahadi: <strong className="text-slate-200">TZS {(g.pledgeAmount || 0).toLocaleString()}</strong></div>
+                        <div className="text-right">Lipwa: <strong className="text-emerald-400">TZS {(g.paidAmount || 0).toLocaleString()}</strong></div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto rounded-2xl border border-white/5 bg-slate-950/40">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-white/5 border-b border-white/10 text-slate-400 text-[9.5px] uppercase">

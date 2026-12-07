@@ -29,10 +29,14 @@ export interface EventDetails {
     pledge1Sw?: string;
     pledge2En?: string;
     pledge2Sw?: string;
+    pledge3En?: string;
+    pledge3Sw?: string;
     rem1En?: string;
     rem1Sw?: string;
     rem2En?: string;
     rem2Sw?: string;
+    rem3En?: string;
+    rem3Sw?: string;
     thanks1En?: string;
     thanks1Sw?: string;
     thanks2En?: string;
@@ -51,6 +55,12 @@ export interface EventDetails {
     meetingDay?: string;
     meetingDate?: string;
     meetingTime?: string;
+    kipaimaraMode?: 'celebration_only' | 'same_day' | 'separate_dates';
+    kipaimaraCandidateName?: string;
+    kipaimaraServiceDate?: string;
+    kipaimaraServiceTime?: string;
+    kipaimaraChurchName?: string;
+    kipaimaraMentionPriorService?: boolean;
   } | null;
 
   paymentMethods?: {
@@ -118,7 +128,7 @@ export interface TemplateSettings {
   cardTypeY: number;
   cardTypeSize: number;
   cardTypeColor?: string; // Custom color for card type badge
-  orientation?: 'portrait' | 'landscape';
+  orientation?: 'portrait' | 'landscape' | 'square';
 }
 
 export interface ContributionCardTemplate {
@@ -176,6 +186,8 @@ export interface Guest {
   rsvpComment?: string;
   checkedIn: boolean;
   checkedInTime?: string;
+  checkedInCount?: number; // Number of guests admitted on this card (supports split Double entries 1/2 -> 2/2)
+  checkedInTimes?: string[]; // Timestamps of each admission on this card
   photoUrl?: string; // Opt photo taken during check-in
   cardImageUrl?: string; // Generated preview image
   smsCount?: number;
