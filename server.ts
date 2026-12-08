@@ -3028,6 +3028,7 @@ async function startServer() {
   await performSelfCleaningAndMigration(initData);
   
   const app = express();
+  app.set("trust proxy", 1);
   const PORT = process.env.NODE_ENV === 'production' && process.env.PORT ? Number(process.env.PORT) : 3000;
 
   // Start the cron service
@@ -9047,15 +9048,19 @@ Tafadhali toa majibu kwenye mfumo wa JSON pekee wenye muundo ufuatao bila maelez
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       res.send(`
-        self.addEventListener('install', () => self.skipWaiting());
-        self.addEventListener('activate', async () => {
-          try {
-            const keys = await caches.keys();
-            await Promise.all(keys.map((k) => caches.delete(k)));
-            await self.registration.unregister();
-            const clients = await self.clients.matchAll({ type: 'window' });
-            clients.forEach((c) => c.navigate(c.url));
-          } catch (e) {}
+        self.addEventListener('install', (e) => {
+          e.waitUntil(self.skipWaiting());
+        });
+        self.addEventListener('activate', (e) => {
+          e.waitUntil((async () => {
+            try {
+              const keys = await caches.keys();
+              await Promise.all(keys.map((k) => caches.delete(k)));
+              await self.registration.unregister();
+              const clients = await self.clients.matchAll({ type: 'window' });
+              clients.forEach((c) => c.navigate(c.url));
+            } catch (err) {}
+          })());
         });
       `);
     };

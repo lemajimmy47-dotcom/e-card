@@ -159,16 +159,35 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
 
   const handleScannerCheckIn = async (guestId: string, payload: { checkedInTime?: string; photoUrl?: string; admitCount?: number }) => {
     if (!sessionToken) throw new Error('Hakuna kikao hai.');
-    const res = await fetch('/api/scanner-portal/check-in', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Scanner-Session': sessionToken,
-        Authorization: `Bearer ${sessionToken}`,
-      },
-      body: JSON.stringify({ guestId, sessionToken, ...payload }),
-    });
+    const sendCheckIn = (tok: string) =>
+      fetch('/api/scanner-portal/check-in', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Scanner-Session': tok,
+          Authorization: `Bearer ${tok}`,
+        },
+        body: JSON.stringify({ guestId, sessionToken: tok, ...payload }),
+      });
+
+    let res = await sendCheckIn(sessionToken);
+    if (res.status === 401) {
+      const refreshed = await fetch('/api/scanner-portal/auth', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      }).then(r => r.json().catch(() => null)).catch(() => null);
+      if (refreshed && refreshed.authenticated && refreshed.sessionToken) {
+        setSessionToken(refreshed.sessionToken);
+        res = await sendCheckIn(refreshed.sessionToken);
+      } else if (refreshed && refreshed.requiresPin) {
+        setSessionToken(null);
+        setRequiresPin(true);
+        throw new Error('Tafadhali ingiza PIN tena.');
+      }
+    }
     if (res.status === 401 || res.status === 403) {
       const errData = await res.json().catch(() => ({}));
       setSessionToken(null);
@@ -193,22 +212,41 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
     comment?: string
   ) => {
     if (!sessionToken) return;
-    const res = await fetch('/api/scanner-portal/rsvp', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Scanner-Session': sessionToken,
-        Authorization: `Bearer ${sessionToken}`,
-      },
-      body: JSON.stringify({
-        guestId,
-        sessionToken,
-        rsvpStatus: newStatus,
-        rsvpGuestsCount: count,
-        rsvpComment: comment,
-      }),
-    });
+    const sendRsvp = (tok: string) =>
+      fetch('/api/scanner-portal/rsvp', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Scanner-Session': tok,
+          Authorization: `Bearer ${tok}`,
+        },
+        body: JSON.stringify({
+          guestId,
+          sessionToken: tok,
+          rsvpStatus: newStatus,
+          rsvpGuestsCount: count,
+          rsvpComment: comment,
+        }),
+      });
+
+    let res = await sendRsvp(sessionToken);
+    if (res.status === 401) {
+      const refreshed = await fetch('/api/scanner-portal/auth', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      }).then(r => r.json().catch(() => null)).catch(() => null);
+      if (refreshed && refreshed.authenticated && refreshed.sessionToken) {
+        setSessionToken(refreshed.sessionToken);
+        res = await sendRsvp(refreshed.sessionToken);
+      } else if (refreshed && refreshed.requiresPin) {
+        setSessionToken(null);
+        setRequiresPin(true);
+        return;
+      }
+    }
     if (res.status === 401 || res.status === 403) {
       const errData = await res.json().catch(() => ({}));
       if (res.status === 401) setSessionToken(null);
