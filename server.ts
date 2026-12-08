@@ -5207,12 +5207,31 @@ Lema, Nguvu Moja!`;
     }
   };
 
+  const getCookieValue = (cookieHeader: string | undefined, name: string): string => {
+    if (!cookieHeader) return "";
+    const parts = cookieHeader.split(";");
+    for (const part of parts) {
+      const eqIdx = part.indexOf("=");
+      if (eqIdx === -1) continue;
+      const k = part.slice(0, eqIdx).trim();
+      if (k === name) {
+        try {
+          return decodeURIComponent(part.slice(eqIdx + 1).trim());
+        } catch {
+          return part.slice(eqIdx + 1).trim();
+        }
+      }
+    }
+    return "";
+  };
+
   const requireScannerSession = async (req: express.Request, res: express.Response) => {
     const customHeaderToken = String(req.headers["x-scanner-session"] || "").trim();
     const authHeader = String(req.headers.authorization || "");
     const authBearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
     const bodyToken = req.body && typeof req.body.sessionToken === "string" ? req.body.sessionToken.trim() : "";
-    const bearerToken = customHeaderToken || authBearer || bodyToken;
+    const cookieToken = getCookieValue(req.headers.cookie, "scanner_session");
+    const bearerToken = customHeaderToken || authBearer || bodyToken || cookieToken;
 
     if (!bearerToken) {
       res.status(401).json({ error: "Uthibitisho wa kituo unahitajika (Missing session token)." });
@@ -5587,6 +5606,17 @@ Lema, Nguvu Moja!`;
 
       link.lastUsedAt = new Date().toISOString();
       await writeDB(db);
+
+      const isHttps = req.secure || String(req.headers["x-forwarded-proto"] || "").toLowerCase().includes("https");
+      const maxAgeSec = Math.max(60, Math.floor((sessionExpiresAt - Date.now()) / 1000));
+      const cookieAttrs = [
+        `scanner_session=${encodeURIComponent(sessionToken)}`,
+        "Path=/api/scanner-portal",
+        "HttpOnly",
+        `Max-Age=${maxAgeSec}`,
+        isHttps ? "SameSite=None; Secure" : "SameSite=Lax",
+      ].join("; ");
+      res.setHeader("Set-Cookie", cookieAttrs);
 
       const allGuests = Array.isArray(db.guests) ? db.guests : [];
       const scopedGuests = allGuests
