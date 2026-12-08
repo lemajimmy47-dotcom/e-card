@@ -45,6 +45,13 @@
             e.preventDefault();
           }
         }, true);
+        if ('serviceWorker' in navigator && (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.hostname.indexOf('ais-dev-') !== -1)) {
+          navigator.serviceWorker.getRegistrations().then(function(regs) {
+            for (var i = 0; i < regs.length; i++) {
+              regs[i].unregister();
+            }
+          }).catch(function() {});
+        }
       })();
     </script>
     <title>EVENTCARD | Kadi ya Mwaliko ya Kidijitali</title>

@@ -9042,6 +9042,26 @@ Tafadhali toa majibu kwenye mfumo wa JSON pekee wenye muundo ufuatao bila maelez
 
   // Vite static assets and html routing middleware
   if (process.env.NODE_ENV !== "production") {
+    // Self-unregister any legacy dev-sw.js / sw.js cached from earlier dev runs
+    const devKillSw = (_req: express.Request, res: express.Response) => {
+      res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      res.send(`
+        self.addEventListener('install', () => self.skipWaiting());
+        self.addEventListener('activate', async () => {
+          try {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+            await self.registration.unregister();
+            const clients = await self.clients.matchAll({ type: 'window' });
+            clients.forEach((c) => c.navigate(c.url));
+          } catch (e) {}
+        });
+      `);
+    };
+    app.get("/dev-sw.js", devKillSw);
+    app.get("/sw.js", devKillSw);
+
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: "spa",
@@ -9049,8 +9069,29 @@ Tafadhali toa majibu kwenye mfumo wa JSON pekee wenye muundo ufuatao bila maelez
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    app.use((req, res, next) => {
+      if (
+        req.path === "/sw.js" ||
+        req.path === "/registerSW.js" ||
+        req.path === "/manifest.webmanifest" ||
+        req.path === "/" ||
+        req.path.endsWith(".html")
+      ) {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
+      }
+      next();
+    });
+    app.use(express.static(distPath, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith("sw.js") || filePath.endsWith("index.html") || filePath.endsWith("registerSW.js")) {
+          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+        }
+      },
+    }));
     app.get("*", (req, res) => {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
