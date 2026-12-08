@@ -93,7 +93,11 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
     const timer = setInterval(async () => {
       try {
         const res = await fetch('/api/scanner-portal/data', {
-          headers: { Authorization: `Bearer ${sessionToken}` },
+          headers: {
+            'X-Scanner-Session': sessionToken,
+            Authorization: `Bearer ${sessionToken}`,
+          },
+          cache: 'no-store',
         });
         if (res.status === 401 || res.status === 403) {
           const errData = await res.json().catch(() => ({}));
@@ -122,9 +126,10 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'X-Scanner-Session': sessionToken,
         Authorization: `Bearer ${sessionToken}`,
       },
-      body: JSON.stringify({ guestId, ...payload }),
+      body: JSON.stringify({ guestId, sessionToken, ...payload }),
     });
     if (res.status === 401 || res.status === 403) {
       const errData = await res.json().catch(() => ({}));
@@ -154,10 +159,12 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'X-Scanner-Session': sessionToken,
         Authorization: `Bearer ${sessionToken}`,
       },
       body: JSON.stringify({
         guestId,
+        sessionToken,
         rsvpStatus: newStatus,
         rsvpGuestsCount: count,
         rsvpComment: comment,
@@ -305,9 +312,16 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
         <h2 className="text-xl font-black uppercase mb-2">
           {isEn ? 'Access Locked / Invalid Link' : 'Ufikiaji Umefungwa'}
         </h2>
-        <p className="text-xs text-slate-300 max-w-md leading-relaxed">
+        <p className="text-xs text-slate-300 max-w-md leading-relaxed mb-6">
           {errorMsg || (isEn ? 'This gate link is invalid, expired, or has been revoked by the organizer.' : 'Link hii si sahihi, muda wake umeisha, au imezimwa na Msimamizi wa sherehe.')}
         </p>
+        <button
+          type="button"
+          onClick={() => authenticate()}
+          className="px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl text-xs uppercase tracking-wider shadow-lg cursor-pointer transition"
+        >
+          {isEn ? 'Retry Connection' : 'Jaribu Tena'}
+        </button>
       </div>
     );
   }

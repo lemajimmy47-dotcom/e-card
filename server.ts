@@ -5173,24 +5173,84 @@ Lema, Nguvu Moja!`;
     hasPin: !!l.pinHash,
   });
 
+  const signScannerSessionPayload = (payload: { lid: string; eid: string; exp: number; nonce: string }, linkTokenHash: string): string => {
+    const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+    const secret = `${process.env.SCANNER_SESSION_SECRET || "eventcard-gate-session-v1"}:${linkTokenHash}`;
+    const sig = crypto.createHmac("sha256", secret).update(encoded).digest("base64url");
+    return `v1.${encoded}.${sig}`;
+  };
+
+  const parseAndVerifyScannerSessionToken = async (rawToken: string) => {
+    const parts = String(rawToken || "").split(".");
+    if (parts.length !== 3 || parts[0] !== "v1") return null;
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+      if (!payload || !payload.lid || !payload.eid || typeof payload.exp !== "number") return null;
+      if (payload.exp < Date.now()) return { expired: true as const };
+
+      const db = await readDBLatest();
+      const links: any[] = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
+      const link = links.find((l) => l && l.id === payload.lid);
+      if (!link || !link.tokenHash) return null;
+
+      const secret = `${process.env.SCANNER_SESSION_SECRET || "eventcard-gate-session-v1"}:${link.tokenHash}`;
+      const expectedSig = crypto.createHmac("sha256", secret).update(parts[1]).digest("base64url");
+      const bufGot = Buffer.from(parts[2]);
+      const bufExp = Buffer.from(expectedSig);
+      if (bufGot.length !== bufExp.length || !crypto.timingSafeEqual(bufGot, bufExp)) {
+        return null;
+      }
+
+      return { db, link, payload, expired: false as const };
+    } catch {
+      return null;
+    }
+  };
+
   const requireScannerSession = async (req: express.Request, res: express.Response) => {
+    const customHeaderToken = String(req.headers["x-scanner-session"] || "").trim();
     const authHeader = String(req.headers.authorization || "");
-    const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const authBearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+    const bodyToken = req.body && typeof req.body.sessionToken === "string" ? req.body.sessionToken.trim() : "";
+    const bearerToken = customHeaderToken || authBearer || bodyToken;
+
     if (!bearerToken) {
       res.status(401).json({ error: "Uthibitisho wa kituo unahitajika (Missing session token)." });
       return null;
     }
 
-    const session = scannerSessions.get(bearerToken);
-    if (!session || session.expiresAt < Date.now()) {
-      if (session) scannerSessions.delete(bearerToken);
-      res.status(401).json({ error: "Muda wa kikao umekwisha. Tafadhali ingia tena." });
-      return null;
-    }
+    let db: any = null;
+    let link: any = null;
+    let session = scannerSessions.get(bearerToken);
 
-    const db = await readDBLatest();
-    const links: any[] = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
-    const link = links.find((l) => l && l.id === session.linkId);
+    if (session) {
+      if (session.expiresAt < Date.now()) {
+        scannerSessions.delete(bearerToken);
+        res.status(401).json({ error: "Muda wa kikao umekwisha. Tafadhali ingia tena." });
+        return null;
+      }
+      db = await readDBLatest();
+      const links: any[] = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
+      link = links.find((l) => l && l.id === session!.linkId);
+    } else {
+      const verified = await parseAndVerifyScannerSessionToken(bearerToken);
+      if (!verified || verified.expired) {
+        res.status(401).json({ error: "Muda wa kikao umekwisha. Tafadhali ingia tena." });
+        return null;
+      }
+      db = verified.db;
+      link = verified.link;
+      session = {
+        linkId: link.id,
+        eventId: String(link.eventId),
+        label: link.label,
+        allowRsvp: link.allowRsvp !== false,
+        allowRsvpEdit: link.allowRsvp !== false && link.allowRsvpEdit === true,
+        maskPhones: link.maskPhones !== false,
+        expiresAt: verified.payload.exp,
+      };
+      scannerSessions.set(bearerToken, session);
+    }
 
     if (!link || link.revoked) {
       scannerSessions.delete(bearerToken);
@@ -5497,10 +5557,19 @@ Lema, Nguvu Moja!`;
         pinAttemptTracker.delete(rateKey);
       }
 
-      const sessionToken = crypto.randomBytes(32).toString("base64url");
-      const defaultExpiry = Date.now() + 12 * 3600 * 1000;
+      const maxNoExpirySessionMs = 30 * 24 * 3600 * 1000; // 30 days for "Mpaka Izimwe" links (instantly revocable anytime)
+      const defaultExpiry = Date.now() + maxNoExpirySessionMs;
       const linkExpiry = link.expiresAt ? new Date(link.expiresAt).getTime() : defaultExpiry;
       const sessionExpiresAt = Math.min(defaultExpiry, linkExpiry);
+      const sessionToken = signScannerSessionPayload(
+        {
+          lid: link.id,
+          eid: String(link.eventId),
+          exp: sessionExpiresAt,
+          nonce: crypto.randomBytes(12).toString("base64url"),
+        },
+        link.tokenHash
+      );
 
       const permissions = {
         label: link.label,
