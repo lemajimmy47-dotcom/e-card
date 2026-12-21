@@ -207,6 +207,7 @@ export default function QRScanner({
   const [syncingNow, setSyncingNow] = useState<boolean>(false);
 
   const [selectedGuestSimId, setSelectedGuestSimId] = useState('');
+  const [simGuestSearch, setSimGuestSearch] = useState('');
   const [manualCode, setManualCode] = useState('');
   const [manualError, setManualError] = useState('');
   const [pendingDoubleGuest, setPendingDoubleGuest] = useState<{
@@ -2370,31 +2371,130 @@ export default function QRScanner({
                   : <>Chagua mgeni yeyote kutoka kwenye orodha hapa chini, kisha bofya <strong className="text-white">"Kamilisha Skani ya QR sasa"</strong> ili kuiga kitendo cha skani mlangoni.</>}
               </p>
 
-              {/* Selector dropdown */}
-              <div className="space-y-1">
-                <label className="font-bold text-slate-300 block mb-1" htmlFor="simulate-guest-scan-select">{isEn ? "Select Guest to Scan" : "Chagua Mgeni wa Kuskani"}</label>
-                <select
-                  id="simulate-guest-scan-select"
-                  value={selectedGuestSimId}
-                  onChange={(e) => setSelectedGuestSimId(e.target.value)}
-                  className="w-full border border-white/10 bg-[#050b18] text-white px-3 py-2.5 rounded-xl focus:outline-none text-xs"
-                >
-                  <option value="" className="bg-[#050b18] text-slate-400 font-sans">{isEn ? '-- Select guest here --' : '-- Chagua mgeni hapa --'}</option>
-                  {guests.map(g => {
+              {/* Search & Selector */}
+              <div className="space-y-2">
+                <label className="font-bold text-slate-300 block" htmlFor="simulate-guest-scan-search">
+                  {isEn ? "Select Guest to Scan" : "Chagua Mgeni wa Kuskani"}
+                </label>
+
+                {(() => {
+                  const query = simGuestSearch.trim().toLowerCase();
+                  const filteredSimGuests = query
+                    ? guests.filter((g) => {
+                        const gName = String(g.name || '').toLowerCase();
+                        const gCode = String(g.code || '').toLowerCase();
+                        const gPhone = String(g.phone || '').toLowerCase();
+                        return gName.includes(query) || gCode.includes(query) || gPhone.includes(query);
+                      })
+                    : guests;
+
+                  const getSimStatusLabel = (g: Guest) => {
                     const maxCap = getCardMaxCapacity(g);
                     const count = getGuestCheckedInCount(g);
-                    const statusText = count >= maxCap
+                    return count >= maxCap
                       ? (isEn ? (maxCap > 1 ? `${count}/${maxCap} Full ✓` : 'Arrived ✓') : (maxCap > 1 ? `${count}/${maxCap} Kamili ✓` : 'Kashafika ✓'))
                       : count > 0
                         ? (isEn ? `${count}/${maxCap} Partial` : `${count}/${maxCap} Bado ${maxCap - count}`)
                         : (isEn ? 'Pending' : 'Bado');
-                    return (
-                      <option key={g.id} value={g.id} className="bg-[#050b18] text-white">
-                        {g.name} ({g.cardType} - {statusText})
-                      </option>
-                    );
-                  })}
-                </select>
+                  };
+
+                  return (
+                    <>
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="simulate-guest-scan-search"
+                          type="search"
+                          value={simGuestSearch}
+                          onChange={(e) => {
+                            const next = e.target.value;
+                            setSimGuestSearch(next);
+                            const q = next.trim().toLowerCase();
+                            if (q) {
+                              const matches = guests.filter((g) =>
+                                String(g.name || '').toLowerCase().includes(q) ||
+                                String(g.code || '').toLowerCase().includes(q) ||
+                                String(g.phone || '').toLowerCase().includes(q)
+                              );
+                              if (matches.length === 1) {
+                                setSelectedGuestSimId(matches[0].id);
+                              }
+                            }
+                          }}
+                          placeholder={isEn ? 'Search guest name, code or phone...' : 'Tafuta jina la mgeni, kodi au simu...'}
+                          className="w-full border border-white/15 bg-[#050b18] text-white placeholder:text-slate-500 pl-9 pr-8 py-2.5 rounded-xl focus:outline-none focus:border-blue-500 text-xs"
+                        />
+                        {simGuestSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setSimGuestSearch('')}
+                            aria-label={isEn ? 'Clear search' : 'Futa utafutaji'}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {query && (
+                        <div className="max-h-44 overflow-y-auto rounded-xl border border-white/10 bg-[#050b18]/95 divide-y divide-white/5">
+                          {filteredSimGuests.length === 0 ? (
+                            <p className="px-3 py-2.5 text-[11px] text-slate-400 text-center">
+                              {isEn
+                                ? `No guest matching "${simGuestSearch.trim()}"`
+                                : `Hakuna mgeni anayelingana na "${simGuestSearch.trim()}"`}
+                            </p>
+                          ) : (
+                            filteredSimGuests.slice(0, 20).map((g) => {
+                              const isSelected = g.id === selectedGuestSimId;
+                              return (
+                                <button
+                                  key={g.id}
+                                  type="button"
+                                  onClick={() => setSelectedGuestSimId(g.id)}
+                                  className={`w-full text-left px-3 py-2 text-xs transition flex items-center justify-between gap-2 cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-blue-600/25 text-white'
+                                      : 'text-slate-200 hover:bg-white/5'
+                                  }`}
+                                >
+                                  <span className="truncate font-semibold">
+                                    {g.name}
+                                    {g.code ? <span className="text-[10px] font-mono text-slate-400 ml-1.5">({g.code})</span> : null}
+                                  </span>
+                                  <span className="shrink-0 text-[10px] text-slate-400">
+                                    {g.cardType} • {getSimStatusLabel(g)}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+
+                      <select
+                        id="simulate-guest-scan-select"
+                        aria-label={isEn ? "Select Guest to Scan" : "Chagua Mgeni wa Kuskani"}
+                        value={selectedGuestSimId}
+                        onChange={(e) => setSelectedGuestSimId(e.target.value)}
+                        className="w-full border border-white/10 bg-[#050b18] text-white px-3 py-2.5 rounded-xl focus:outline-none text-xs"
+                      >
+                        <option value="" className="bg-[#050b18] text-slate-400 font-sans">
+                          {query
+                            ? (isEn
+                                ? `-- ${filteredSimGuests.length} matching guest(s) --`
+                                : `-- Wageni ${filteredSimGuests.length} waliopatikana --`)
+                            : (isEn ? '-- Select guest here --' : '-- Chagua mgeni hapa --')}
+                        </option>
+                        {filteredSimGuests.map((g) => (
+                          <option key={g.id} value={g.id} className="bg-[#050b18] text-white">
+                            {g.name} ({g.cardType} - {getSimStatusLabel(g)})
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Trigger Button */}
