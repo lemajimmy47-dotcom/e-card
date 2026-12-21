@@ -18,6 +18,7 @@ import { PREMADE_THEMES, drawContributionCardToCanvas, generateContributionCardI
 import { isStatusSent } from '../utils/statusHelper';
 import { addPdfWatermarks } from '../utils/pdfWatermark';
 import { ReportWatermark } from './ReportWatermark';
+import { formatEventDate } from '../utils/dateUtils';
 import { convertWebPToJpeg } from '../utils/imageUtils';
 import { parseUniversalGuestTable, parseFileToGuestMatrix } from '../utils/excelParser';
 import { isEligibleWhatsAppNumber } from '../utils/phoneUtils';
@@ -1648,7 +1649,7 @@ export default function ContributionManager({
       .replace(/{event_name}/gi, eventName)
       .replace(/\{\{2\}\}/g, eventName)
       .replace(/{host_name}/gi, event.hostName || "[Mwenyeji]")
-      .replace(/{date}/gi, event.date || "[Tarehe]")
+      .replace(/{date}/gi, formatEventDate(event.date) || "[Tarehe]")
       .replace(/{tarehe_ya_mwisho}/gi, deadlineStr)
       .replace(/\(tarehe_ya_mwisho\)/gi, deadlineStr)
       .replace(/\{\{6\}\}/g, deadlineStr)

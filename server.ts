@@ -400,6 +400,33 @@ function formatEventTime(time?: string | null, period?: string | null): string {
   return formattedClock;
 }
 
+function normalizeEventDateTimeParam(val: any): string {
+  const s = String(val ?? "").trim();
+  if (!s) return s;
+  // Exact ISO date like "2026-12-26" -> "26.12.2026"
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    return formatEventDate(s);
+  }
+  // Exact time string like "18:00 Jioni", "18:00", "09:30 Asubuhi" -> "06:00 PM jioni"
+  if (/^\d{1,2}:\d{2}(?:\s*(?:asubuhi|mchana|jioni|usiku|morning|afternoon|evening|night|am|pm))?$/i.test(s)) {
+    return formatEventTime(s);
+  }
+  return s;
+}
+
+function normalizeEventDateTimeInText(text: string): string {
+  if (!text) return text;
+  let out = text.replace(
+    /(\b(?:Tarehe|Date|Siku)\s*:\s*\*?)(\d{4})-(\d{2})-(\d{2})/gi,
+    (_m, prefix, y, mo, d) => `${prefix}${d}.${mo}.${y}`
+  );
+  out = out.replace(
+    /(\b(?:Muda|Time|Saa)\s*:\s*\*?)(\d{1,2}:\d{2}(?:\s*(?:asubuhi|mchana|jioni|usiku|morning|afternoon|evening|night|am|pm))?)/gi,
+    (_m, prefix, timePart) => `${prefix}${formatEventTime(timePart)}`
+  );
+  return out;
+}
+
 async function sendWhatsAppDirectText(
   recipientPhone: string,
   messageText: string,
@@ -1610,7 +1637,7 @@ function getParamsForCount(count: number, guestData: any, eventData: any, fallba
         if ((!val || placeholderRegex.test(val)) && i < standardValues.length) {
           resolvedParams.push(standardValues[i]);
         } else {
-          resolvedParams.push(cleanedIncoming[i]);
+          resolvedParams.push(normalizeEventDateTimeParam(cleanedIncoming[i]));
         }
       } else if (i < standardValues.length) {
         resolvedParams.push(standardValues[i]);
@@ -1631,12 +1658,12 @@ function getParamsForCount(count: number, guestData: any, eventData: any, fallba
     } else if (count === 4) {
       resolvedParams.push(guestData?.name || guestFallback);
       resolvedParams.push(eventData?.name || eventFallback);
-      resolvedParams.push(eventData?.date || "");
+      resolvedParams.push(formatEventDate(eventData?.date));
       resolvedParams.push(eventData?.eventHallName || venueFallback);
     } else if (count === 5) {
       resolvedParams.push(guestData?.name || guestFallback);
       resolvedParams.push(eventData?.name || eventFallback);
-      resolvedParams.push(eventData?.date || "");
+      resolvedParams.push(formatEventDate(eventData?.date));
       resolvedParams.push(eventData?.eventHallName || venueFallback);
       resolvedParams.push(timeStr);
     } else if (count === 6) {
@@ -1645,7 +1672,7 @@ function getParamsForCount(count: number, guestData: any, eventData: any, fallba
         resolvedParams.push(guestData?.name || guestFallback);
         resolvedParams.push(eventData?.hostName || hostFallback);
         resolvedParams.push(eventData?.name || eventFallback);
-        resolvedParams.push(eventData?.date || (isEn ? "Date" : "Tarehe"));
+        resolvedParams.push(formatEventDate(eventData?.date) || (isEn ? "Date" : "Tarehe"));
         resolvedParams.push(eventData?.eventHallName || venueFallback);
         resolvedParams.push(timeStr);
       } else {
@@ -1653,7 +1680,7 @@ function getParamsForCount(count: number, guestData: any, eventData: any, fallba
         resolvedParams.push(guestData?.name || guestFallback);
         resolvedParams.push(eventData?.hostName || hostFallback);
         resolvedParams.push(eventData?.name || eventFallback);
-        resolvedParams.push(eventData?.date || (isEn ? "Date" : "Tarehe"));
+        resolvedParams.push(formatEventDate(eventData?.date) || (isEn ? "Date" : "Tarehe"));
         const dd = eventData?.contributionDeadline || eventData?.deadlineDate;
         resolvedParams.push(dd ? new Date(dd).toLocaleDateString(isEn ? "en-US" : "sw-TZ", { day: "numeric", month: "long", year: "numeric" }) : (isEn ? "Deadline Date" : "Tarehe ya Mwisho"));
         let pmStr = "";
@@ -1747,6 +1774,11 @@ const metaMediaCache = new Map<string, { mediaId: string; timestamp: number }>()
 
 
 async function dispatchSMS(phone: string, text: string, channel: 'sms' | 'whatsapp', settings: any, scheduleTime?: string, templateParams?: string[], guestId?: string, appOrigin?: string, reqEventId?: string, reqTemplateName?: string, reqImageUrl?: string, lang?: string) {
+  // Normalize any raw ISO event date or 24-hour event time in outgoing text & template parameters
+  text = normalizeEventDateTimeInText(text);
+  if (Array.isArray(templateParams)) {
+    templateParams = templateParams.map((p) => normalizeEventDateTimeParam(p));
+  }
   // Standardize/Clean Tanzanian phone numbers to 255XXXXXXXXX format
   const cleanedPhone = phone.replace(/\s+/g, '').replace(/[+\-]/g, '');
   let formattedPhone = cleanedPhone;
