@@ -7,9 +7,14 @@ import { EventCardProvider } from './context/EventCardContext.tsx';
 import './index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
   let refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing) return;
+    if (!hadController || refreshing) return;
+    try {
+      if (sessionStorage.getItem('ec_sw_reloaded_once') === '1') return;
+      sessionStorage.setItem('ec_sw_reloaded_once', '1');
+    } catch {}
     refreshing = true;
     window.location.reload();
   });

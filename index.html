@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <script>
       // Gracefully suppress Vite dev WebSocket / HMR disconnect errors in iframe environment
       (function () {
@@ -49,6 +49,25 @@
           navigator.serviceWorker.getRegistrations().then(function(regs) {
             for (var i = 0; i < regs.length; i++) {
               regs[i].unregister();
+            }
+          }).catch(function() {});
+        } else if ('caches' in window && (location.search.indexOf('st=') !== -1 || location.search.indexOf('scanner_token=') !== -1)) {
+          // One-time cleanup if an older production SW cached legacy scanner JS in a normal browser
+          caches.keys().then(function(keys) {
+            var legacyKeys = keys.filter(function(k) {
+              return k.indexOf('workbox-precache') !== -1 || k.indexOf('pages-navigation-cache') !== -1;
+            });
+            if (legacyKeys.length > 0 && !sessionStorage.getItem('ec_portal_cache_purged_v2')) {
+              Promise.all(legacyKeys.map(function(k) { return caches.delete(k); })).then(function() {
+                if ('serviceWorker' in navigator) {
+                  navigator.serviceWorker.getRegistrations().then(function(regs) {
+                    return Promise.all(regs.map(function(r) { return r.update().catch(function() {}); }));
+                  }).finally(function() {
+                    try { sessionStorage.setItem('ec_portal_cache_purged_v2', '1'); } catch (e) {}
+                    location.reload();
+                  });
+                }
+              }).catch(function() {});
             }
           }).catch(function() {});
         }

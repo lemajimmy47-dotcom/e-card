@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { QrCode, Lock, ShieldCheck, AlertTriangle, LogOut, Eye, EyeOff, KeyRound, Users, CheckCircle2, History } from 'lucide-react';
 import QRScanner, { ScannerPortalPermissions } from './QRScanner';
 import { PWAInstallButton, OfflineIndicator } from './PWAInstallButton';
@@ -13,8 +13,13 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
   const { language } = useLanguage();
   const isEn = language === 'en';
 
-  // Keep session Bearer token strictly in React memory (never localStorage/sessionStorage)
+  // Keep session Bearer token strictly in React memory + ref (never stale in intervals/callbacks)
   const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const sessionTokenRef = useRef<string | null>(null);
+  const updateSessionToken = useCallback((next: string | null) => {
+    sessionTokenRef.current = next;
+    setSessionToken(next);
+  }, []);
   const [portalEvent, setPortalEvent] = useState<EventDetails | null>(null);
   const [permissions, setPermissions] = useState<ScannerPortalPermissions | null>(null);
   const [guests, setGuests] = useState<Guest[]>([]);
@@ -51,7 +56,7 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
       const data = await res.json();
 
       if (res.ok && data.authenticated && data.sessionToken) {
-        setSessionToken(data.sessionToken);
+        updateSessionToken(data.sessionToken);
         setPortalEvent(data.event);
         setPermissions(data.permissions);
         setGuests(Array.isArray(data.guests) ? data.guests : []);
@@ -73,7 +78,7 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
         return null;
       }
 
-      setSessionToken(null);
+      updateSessionToken(null);
       setErrorMsg(data.error || (isEn ? 'Invalid or expired access link.' : 'Link hii si sahihi au imezimwa.'));
       return null;
     } catch {
@@ -83,58 +88,62 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
       setLoading(false);
       setPinSubmitting(false);
     }
-  }, [token, isEn, pinPreviewInfo.eventName, pinPreviewInfo.label, pinPreviewInfo.allowRsvp]);
+  }, [token, isEn, pinPreviewInfo.eventName, pinPreviewInfo.label, pinPreviewInfo.allowRsvp, updateSessionToken]);
 
   useEffect(() => {
     authenticate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  // Poll scoped portal data cleanly every 5 seconds using in-memory Bearer token
+  // Poll scoped portal data cleanly every 5 seconds via POST JSON body + custom headers + cookies
   useEffect(() => {
     if (!sessionToken) return;
     let cancelled = false;
     const timer = setInterval(async () => {
+      const activeTok = sessionTokenRef.current;
+      if (!activeTok) return;
       try {
         const res = await fetch('/api/scanner-portal/data', {
+          method: 'POST',
           credentials: 'same-origin',
           headers: {
-            'X-Scanner-Session': sessionToken,
-            Authorization: `Bearer ${sessionToken}`,
+            'Content-Type': 'application/json',
+            'X-Scanner-Session': activeTok,
+            'X-Scanner-Token': token,
+            Authorization: `Bearer ${activeTok}`,
           },
+          body: JSON.stringify({ sessionToken: activeTok, token }),
           cache: 'no-store',
         });
         if (res.status === 401) {
-          // Try one seamless re-authentication if link does not require a PIN
+          // Silently try refreshing session token if the link does not require a PIN
           const refreshed = await fetch('/api/scanner-portal/auth', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token }),
+            cache: 'no-store',
           }).then(r => r.json().catch(() => null)).catch(() => null);
           if (cancelled) return;
           if (refreshed && refreshed.authenticated && refreshed.sessionToken) {
-            setSessionToken(refreshed.sessionToken);
+            updateSessionToken(refreshed.sessionToken);
             if (refreshed.event) setPortalEvent(refreshed.event);
             if (refreshed.permissions) setPermissions(refreshed.permissions);
             if (Array.isArray(refreshed.guests)) setGuests(refreshed.guests);
             return;
           }
           if (refreshed && refreshed.requiresPin) {
-            setSessionToken(null);
+            updateSessionToken(null);
             setRequiresPin(true);
             return;
           }
-          setSessionToken(null);
-          setPortalEvent(null);
-          setGuests([]);
-          setErrorMsg((refreshed && refreshed.error) || (isEn ? 'Session expired. Please retry.' : 'Muda wa kikao umekwisha. Tafadhali jaribu tena.'));
+          // Ignore transient empty/network 401 responses during polling rather than locking out the usher
           return;
         }
         if (res.status === 403) {
           const errData = await res.json().catch(() => ({}));
           if (cancelled) return;
-          setSessionToken(null);
+          updateSessionToken(null);
           setPortalEvent(null);
           setGuests([]);
           setErrorMsg(errData.error || (isEn ? 'Access was revoked or expired.' : 'Ufikiaji umezimwa au muda umekwisha.'));
@@ -155,43 +164,46 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [sessionToken, token, isEn]);
+  }, [sessionToken, token, isEn, updateSessionToken]);
 
   const handleScannerCheckIn = async (guestId: string, payload: { checkedInTime?: string; photoUrl?: string; admitCount?: number }) => {
-    if (!sessionToken) throw new Error('Hakuna kikao hai.');
+    const activeTok = sessionTokenRef.current || '';
     const sendCheckIn = (tok: string) =>
       fetch('/api/scanner-portal/check-in', {
         method: 'POST',
         credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
-          'X-Scanner-Session': tok,
-          Authorization: `Bearer ${tok}`,
+          ...(tok ? { 'X-Scanner-Session': tok, Authorization: `Bearer ${tok}` } : {}),
+          'X-Scanner-Token': token,
         },
-        body: JSON.stringify({ guestId, sessionToken: tok, ...payload }),
+        body: JSON.stringify({ guestId, sessionToken: tok, token, ...payload }),
       });
 
-    let res = await sendCheckIn(sessionToken);
+    let res = await sendCheckIn(activeTok);
     if (res.status === 401) {
       const refreshed = await fetch('/api/scanner-portal/auth', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token }),
+        cache: 'no-store',
       }).then(r => r.json().catch(() => null)).catch(() => null);
       if (refreshed && refreshed.authenticated && refreshed.sessionToken) {
-        setSessionToken(refreshed.sessionToken);
+        updateSessionToken(refreshed.sessionToken);
         res = await sendCheckIn(refreshed.sessionToken);
       } else if (refreshed && refreshed.requiresPin) {
-        setSessionToken(null);
+        updateSessionToken(null);
         setRequiresPin(true);
         throw new Error('Tafadhali ingiza PIN tena.');
       }
     }
     if (res.status === 401 || res.status === 403) {
       const errData = await res.json().catch(() => ({}));
-      setSessionToken(null);
-      setErrorMsg(errData.error || 'Link imezimwa na Msimamizi.');
+      if (res.status === 403) {
+        updateSessionToken(null);
+        setErrorMsg(errData.error || 'Link imezimwa na Msimamizi.');
+      }
       throw new Error(errData.error || 'Unauthorized');
     }
     const data = await res.json();
@@ -211,46 +223,50 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
     count: number,
     comment?: string
   ) => {
-    if (!sessionToken) return;
+    const activeTok = sessionTokenRef.current || '';
     const sendRsvp = (tok: string) =>
       fetch('/api/scanner-portal/rsvp', {
         method: 'POST',
         credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
-          'X-Scanner-Session': tok,
-          Authorization: `Bearer ${tok}`,
+          ...(tok ? { 'X-Scanner-Session': tok, Authorization: `Bearer ${tok}` } : {}),
+          'X-Scanner-Token': token,
         },
         body: JSON.stringify({
           guestId,
           sessionToken: tok,
+          token,
           rsvpStatus: newStatus,
           rsvpGuestsCount: count,
           rsvpComment: comment,
         }),
       });
 
-    let res = await sendRsvp(sessionToken);
+    let res = await sendRsvp(activeTok);
     if (res.status === 401) {
       const refreshed = await fetch('/api/scanner-portal/auth', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token }),
+        cache: 'no-store',
       }).then(r => r.json().catch(() => null)).catch(() => null);
       if (refreshed && refreshed.authenticated && refreshed.sessionToken) {
-        setSessionToken(refreshed.sessionToken);
+        updateSessionToken(refreshed.sessionToken);
         res = await sendRsvp(refreshed.sessionToken);
       } else if (refreshed && refreshed.requiresPin) {
-        setSessionToken(null);
+        updateSessionToken(null);
         setRequiresPin(true);
         return;
       }
     }
     if (res.status === 401 || res.status === 403) {
       const errData = await res.json().catch(() => ({}));
-      if (res.status === 401) setSessionToken(null);
-      setErrorMsg(errData.error || 'Huna ruhusa ya kubadilisha RSVP.');
+      if (res.status === 403) {
+        updateSessionToken(null);
+        setErrorMsg(errData.error || 'Huna ruhusa ya kubadilisha RSVP.');
+      }
       return;
     }
     const data = await res.json();
@@ -260,7 +276,7 @@ export default function ScannerPortalPage({ token }: ScannerPortalPageProps) {
   };
 
   const handleLockPortal = () => {
-    setSessionToken(null);
+    updateSessionToken(null);
     setGuests([]);
     setPortalEvent(null);
     setLockedByUser(true);

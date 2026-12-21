@@ -5226,67 +5226,132 @@ Lema, Nguvu Moja!`;
     return "";
   };
 
+  const extractRawTokenFromReferer = (req: express.Request): string => {
+    try {
+      const referer = String(req.headers.referer || "").trim();
+      if (!referer) return "";
+      const refUrl = new URL(referer);
+      const reqHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase();
+      if (reqHost && refUrl.host.toLowerCase() !== reqHost) return "";
+      return String(refUrl.searchParams.get("st") || refUrl.searchParams.get("scanner_token") || "").trim();
+    } catch {
+      return "";
+    }
+  };
+
   const requireScannerSession = async (req: express.Request, res: express.Response) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     const customHeaderToken = String(req.headers["x-scanner-session"] || "").trim();
     const authHeader = String(req.headers.authorization || "");
     const authBearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
     const bodyToken = req.body && typeof req.body.sessionToken === "string" ? req.body.sessionToken.trim() : "";
+    const querySessionToken = String(req.query?.sessionToken || req.query?.st_session || "").trim();
     const cookieToken = getCookieValue(req.headers.cookie, "scanner_session");
-    const bearerToken = customHeaderToken || authBearer || bodyToken || cookieToken;
-
-    if (!bearerToken) {
-      res.status(401).json({ error: "Uthibitisho wa kituo unahitajika (Missing session token)." });
-      return null;
-    }
+    const bearerToken = customHeaderToken || authBearer || bodyToken || querySessionToken || cookieToken;
 
     let db: any = null;
     let link: any = null;
-    let session = scannerSessions.get(bearerToken);
+    let session = bearerToken ? scannerSessions.get(bearerToken) : undefined;
 
-    if (session) {
-      if (session.expiresAt < Date.now()) {
-        scannerSessions.delete(bearerToken);
-        res.status(401).json({ error: "Muda wa kikao umekwisha. Tafadhali ingia tena." });
-        return null;
+    if (bearerToken) {
+      if (session) {
+        if (session.expiresAt < Date.now()) {
+          scannerSessions.delete(bearerToken);
+          session = undefined;
+        } else {
+          db = await readDBLatest();
+          const links: any[] = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
+          link = links.find((l) => l && l.id === session!.linkId);
+        }
       }
-      db = await readDBLatest();
-      const links: any[] = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
-      link = links.find((l) => l && l.id === session!.linkId);
-    } else {
-      const verified = await parseAndVerifyScannerSessionToken(bearerToken);
-      if (!verified || verified.expired) {
-        res.status(401).json({ error: "Muda wa kikao umekwisha. Tafadhali ingia tena." });
-        return null;
+
+      if (!session) {
+        const verified = await parseAndVerifyScannerSessionToken(bearerToken);
+        if (verified && !verified.expired) {
+          db = verified.db;
+          link = verified.link;
+          session = {
+            linkId: link.id,
+            eventId: String(link.eventId),
+            label: link.label,
+            allowRsvp: link.allowRsvp !== false,
+            allowRsvpEdit: link.allowRsvp !== false && link.allowRsvpEdit === true,
+            maskPhones: link.maskPhones !== false,
+            expiresAt: verified.payload.exp,
+          };
+          scannerSessions.set(bearerToken, session);
+        }
       }
-      db = verified.db;
-      link = verified.link;
-      session = {
-        linkId: link.id,
-        eventId: String(link.eventId),
-        label: link.label,
-        allowRsvp: link.allowRsvp !== false,
-        allowRsvpEdit: link.allowRsvp !== false && link.allowRsvpEdit === true,
-        maskPhones: link.maskPhones !== false,
-        expiresAt: verified.payload.exp,
-      };
-      scannerSessions.set(bearerToken, session);
+    }
+
+    // Fallback for non-PIN links only (cryptographic raw token checked with timingSafeEqual against DB hash).
+    // Strictly protects PIN-locked links from bypassing PIN verification.
+    if (!session || !link) {
+      const headerRawLinkToken = String(req.headers["x-scanner-token"] || "").trim();
+      const bodyRawLinkToken = req.body && typeof req.body.token === "string" ? req.body.token.trim() : "";
+      const queryRawLinkToken = String(req.query?.token || req.query?.st || "").trim();
+      const refererRawLinkToken = extractRawTokenFromReferer(req);
+      const rawLinkToken = headerRawLinkToken || bodyRawLinkToken || queryRawLinkToken || refererRawLinkToken;
+
+      if (rawLinkToken && /^[A-Za-z0-9_-]{8,128}$/.test(rawLinkToken)) {
+        const incomingHash = hashScannerToken(rawLinkToken);
+        db = db || (await readDBLatest());
+        const links: any[] = Array.isArray(db.scannerLinks) ? db.scannerLinks : [];
+        const matchedLink = links.find((l) => l && l.tokenHash && timingSafeHexEqual(l.tokenHash, incomingHash));
+
+        if (matchedLink) {
+          if (matchedLink.revoked) {
+            res.status(403).json({ error: "Link hii imezimwa au kufutwa na Msimamizi." });
+            return null;
+          }
+          if (matchedLink.expiresAt && new Date(matchedLink.expiresAt).getTime() <= Date.now()) {
+            res.status(403).json({ error: "Muda wa matumizi ya link hii umekwisha." });
+            return null;
+          }
+          if (matchedLink.pinHash) {
+            res.status(401).json({ requiresPin: true, error: "Tafadhali ingiza PIN ya ulinzi ili kuendelea." });
+            return null;
+          }
+
+          link = matchedLink;
+          const fallbackExpiry = link.expiresAt ? new Date(link.expiresAt).getTime() : Date.now() + 30 * 24 * 3600 * 1000;
+          session = {
+            linkId: link.id,
+            eventId: String(link.eventId),
+            label: link.label,
+            allowRsvp: link.allowRsvp !== false,
+            allowRsvpEdit: link.allowRsvp !== false && link.allowRsvpEdit === true,
+            maskPhones: link.maskPhones !== false,
+            expiresAt: fallbackExpiry,
+          };
+        }
+      }
+    }
+
+    if (!session) {
+      if (!bearerToken) {
+        res.status(401).json({ error: "Uthibitisho wa kituo unahitajika (Missing session token)." });
+      } else {
+        res.status(401).json({ error: "Muda wa kikao umekwisha. Tafadhali ingia tena." });
+      }
+      return null;
     }
 
     if (!link || link.revoked) {
-      scannerSessions.delete(bearerToken);
+      if (bearerToken) scannerSessions.delete(bearerToken);
       res.status(403).json({ error: "Link hii imezimwa au kufutwa na Msimamizi." });
       return null;
     }
 
     if (link.expiresAt && new Date(link.expiresAt).getTime() <= Date.now()) {
-      scannerSessions.delete(bearerToken);
+      if (bearerToken) scannerSessions.delete(bearerToken);
       res.status(403).json({ error: "Muda wa matumizi ya link hii umekwisha." });
       return null;
     }
 
     // Keep session permissions synchronized with latest DB link settings
     session.allowRsvp = link.allowRsvp !== false;
-    session.allowRsvpEdit = link.allowRsvpEdit === true;
+    session.allowRsvpEdit = link.allowRsvp !== false && link.allowRsvpEdit === true;
     session.maskPhones = link.maskPhones !== false;
 
     return { db, link, session, bearerToken };
@@ -5609,15 +5674,18 @@ Lema, Nguvu Moja!`;
       await writeDB(db);
 
       const isHttps = req.secure || String(req.headers["x-forwarded-proto"] || "").toLowerCase().includes("https");
+      const isCrossSite = String(req.headers["sec-fetch-site"] || "").toLowerCase() === "cross-site";
       const maxAgeSec = Math.max(60, Math.floor((sessionExpiresAt - Date.now()) / 1000));
+      const sameSiteAttr = isHttps && isCrossSite ? "SameSite=None; Secure" : (isHttps ? "SameSite=Lax; Secure" : "SameSite=Lax");
       const cookieAttrs = [
         `scanner_session=${encodeURIComponent(sessionToken)}`,
-        "Path=/api/scanner-portal",
+        "Path=/",
         "HttpOnly",
         `Max-Age=${maxAgeSec}`,
-        isHttps ? "SameSite=None; Secure" : "SameSite=Lax",
+        sameSiteAttr,
       ].join("; ");
       res.setHeader("Set-Cookie", cookieAttrs);
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
 
       const allGuests = Array.isArray(db.guests) ? db.guests : [];
       const scopedGuests = allGuests
@@ -5637,8 +5705,8 @@ Lema, Nguvu Moja!`;
     }
   });
 
-  // Gatekeeper: Fetch scoped event + masked guest list + RSVP data
-  app.get("/api/scanner-portal/data", async (req, res) => {
+  // Gatekeeper: Fetch scoped event + masked guest list + RSVP data (supports both GET & POST)
+  const handleScannerPortalData = async (req: express.Request, res: express.Response) => {
     try {
       const auth = await requireScannerSession(req, res);
       if (!auth) return;
@@ -5671,7 +5739,9 @@ Lema, Nguvu Moja!`;
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
-  });
+  };
+  app.get("/api/scanner-portal/data", handleScannerPortalData);
+  app.post("/api/scanner-portal/data", handleScannerPortalData);
 
   // Gatekeeper: Scoped guest check-in / photo verification
   app.post("/api/scanner-portal/check-in", async (req, res) => {
