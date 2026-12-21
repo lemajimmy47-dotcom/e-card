@@ -336,6 +336,70 @@ function formatTzPhoneForWhatsApp(phone: string): string {
   return clean;
 }
 
+function formatEventDate(raw?: string | null): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (m) {
+    return `${m[3].padStart(2, "0")}.${m[2].padStart(2, "0")}.${m[1]}`;
+  }
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (m) {
+    return `${m[1].padStart(2, "0")}.${m[2].padStart(2, "0")}.${m[3]}`;
+  }
+  return s;
+}
+
+function formatEventTime(time?: string | null, period?: string | null): string {
+  const rawTime = String(time || "").trim();
+  const rawPeriod = String(period || "").trim();
+
+  const normalizePeriod = (p: string): string => {
+    if (!p) return "";
+    const low = p.toLowerCase();
+    if (low === "asubuhi" || low === "mchana" || low === "jioni" || low === "usiku") {
+      return low;
+    }
+    return p;
+  };
+
+  if (!rawTime) {
+    return normalizePeriod(rawPeriod);
+  }
+
+  const match = rawTime.match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?(?:\s+(.*))?$/i);
+  if (!match) {
+    const p = normalizePeriod(rawPeriod);
+    return p && !rawTime.toLowerCase().includes(p.toLowerCase()) ? `${rawTime} ${p}` : rawTime;
+  }
+
+  const hours = parseInt(match[1], 10);
+  const minutes = match[2];
+  let ampm = match[3] ? match[3].toUpperCase() : "";
+  const trailingText = (match[4] || "").trim();
+  const effectivePeriod = normalizePeriod(rawPeriod || trailingText);
+
+  if (!ampm) {
+    const pLow = effectivePeriod.toLowerCase();
+    if (hours >= 12) {
+      ampm = "PM";
+    } else if (hours === 0) {
+      ampm = "AM";
+    } else if (pLow === "jioni" || pLow === "usiku" || pLow === "evening" || pLow === "night" || pLow === "pm") {
+      ampm = "PM";
+    } else {
+      ampm = "AM";
+    }
+  }
+
+  const hour12 = hours % 12 || 12;
+  const formattedClock = `${String(hour12).padStart(2, "0")}:${minutes} ${ampm}`;
+  if (effectivePeriod && effectivePeriod.toLowerCase() !== "am" && effectivePeriod.toLowerCase() !== "pm") {
+    return `${formattedClock} ${effectivePeriod}`;
+  }
+  return formattedClock;
+}
+
 async function sendWhatsAppDirectText(
   recipientPhone: string,
   messageText: string,
@@ -848,9 +912,9 @@ async function notifyAdminAndGuestOnRSVPChange(params: {
           `• *Sherehe:* *${eventName}*\n` +
           `• *Hali:* *Nitahudhuria (Confirmed)*\n` +
           `• *Idadi ya Wageni:* ${newGuestsCount || 1} Watu\n` +
-          `• *Tarehe:* ${db.eventDetails?.date || 'Siku ya Tukio'}\n` +
+          `• *Tarehe:* ${formatEventDate(db.eventDetails?.date) || 'Siku ya Tukio'}\n` +
           `• *Ukumbi:* ${venueName}\n` +
-          `• *Muda:* ${db.eventDetails?.time || ''} ${db.eventDetails?.period || ''}\n` +
+          `• *Muda:* ${formatEventTime(db.eventDetails?.time, db.eventDetails?.period)}\n` +
           (tableNumber && tableNumber.trim() ? `• *Meza Yako:* ${tableNumber.trim()}\n` : '') +
           `\nKaribu sana na tunakusubiri kwa furaha tele! 🙏✨`;
       } else if (newStatus === 'Hatahudhuria') {
@@ -1190,7 +1254,7 @@ Respond strictly in JSON format:
 
     const locationLine = venueLocation ? `• *Mahali Ulipo Ukumbi:* *${venueLocation}*\n` : '';
 
-    actionReply = `${guestNameHeader}\n\n*MAELEKEZO YA UKUMBI NA RAMANI (GOOGLE MAPS PIN)* 🗺️✨\n\n• *Ukumbi wa Sherehe:* *${venueName}*\n${locationLine}• *Tarehe:* ${event.date || '2026-08-08'}\n• *Muda:* ${event.time || '19:00'} ${event.period || 'Usiku'}\n\n📍 *Fungua Ramani ya Google (Google Maps Pin) hapa:* \n${mapsPinUrl}\n\nBofya kiungo hapo juu ili kupata maelekezo ya moja kwa moja ya kusafiri kuelekea ukumbini siku ya sherehe! Karibu sana. 🎉`;
+    actionReply = `${guestNameHeader}\n\n*MAELEKEZO YA UKUMBI NA RAMANI (GOOGLE MAPS PIN)* 🗺️✨\n\n• *Ukumbi wa Sherehe:* *${venueName}*\n${locationLine}• *Tarehe:* ${formatEventDate(event.date) || '08.08.2026'}\n• *Muda:* ${formatEventTime(event.time || '19:00', event.period || 'Usiku')}\n\n📍 *Fungua Ramani ya Google (Google Maps Pin) hapa:* \n${mapsPinUrl}\n\nBofya kiungo hapo juu ili kupata maelekezo ya moja kwa moja ya kusafiri kuelekea ukumbini siku ya sherehe! Karibu sana. 🎉`;
     actionTaken = true;
   }
 
@@ -1280,7 +1344,7 @@ Respond strictly in JSON format:
 
         const countText = matchedGuest.rsvpGuestsCount ? ` (Wageni: ${matchedGuest.rsvpGuestsCount})` : '';
         if (newRsvp === 'Atahudhuria') {
-          actionReply = `Habari *${matchedGuest.name}*! 👋🎉\n\nUthibitisho wako wa kuhudhuria *${eventName}*${countText} umesajiliwa kikamilifu kwenye mfumo!\n\n• *Tarehe:* ${event.date || '2026-08-08'}\n• *Ukumbi:* ${venueName}\n${venueLocation ? `• *Mahali Ulipo Ukumbi:* ${venueLocation}\n` : ''}• *Muda:* ${event.time || '19:00'} ${event.period || 'Usiku'}\n\nKaribu sana na tunakusubiri kwa hamu! 🙏`;
+          actionReply = `Habari *${matchedGuest.name}*! 👋🎉\n\nUthibitisho wako wa kuhudhuria *${eventName}*${countText} umesajiliwa kikamilifu kwenye mfumo!\n\n• *Tarehe:* ${formatEventDate(event.date) || '08.08.2026'}\n• *Ukumbi:* ${venueName}\n${venueLocation ? `• *Mahali Ulipo Ukumbi:* ${venueLocation}\n` : ''}• *Muda:* ${formatEventTime(event.time || '19:00', event.period || 'Usiku')}\n\nKaribu sana na tunakusubiri kwa hamu! 🙏`;
         } else if (newRsvp === 'Hatahudhuria') {
           actionReply = `Habari *${matchedGuest.name}*! 👋\n\nTumepokea taarifa kuwa hutaweza kuhudhuria *${eventName}*. Tunashukuru sana kwa kututaarifu mapema! Kama utakuwa na mchango/ahadi ungependa kukamilisha, waandaji watakushukuru sana. 🙏`;
         } else {
@@ -1332,11 +1396,11 @@ Respond strictly in JSON format:
   const aiContext = `
 Tukio: ${event.name || 'Sherehe Yetu'}
 Waandaji: ${event.hostName || 'Waandaji'}
-Tarehe ya Sherehe: ${event.date || 'Tarehe ya Sherehe'}
+Tarehe ya Sherehe: ${formatEventDate(event.date) || 'Tarehe ya Sherehe'}
 Ukumbi wa Sherehe: ${venueName}
 Mahali Ulipo Ukumbi: ${venueLocation || 'Tazama kiungo cha ramani ya Google Maps'}
 Google Maps Pin URL: ${mapsPinUrl}
-Muda: ${event.time || ''} ${event.period || ''}
+Muda: ${formatEventTime(event.time, event.period)}
 Kadi ya Mgeni: ${matchedGuest?.cardType || 'Standard Card'}
 
 ${guestContext}
@@ -1430,9 +1494,9 @@ MWONGOZO MUHIMU:
 
   if (!botReply) {
     if (lowerText.includes("ukumbi") || lowerText.includes("sehemu") || lowerText.includes("mahali") || lowerText.includes("venue") || lowerText.includes("hall")) {
-      botReply = `Habari! Ukumbi wa sherehe ya *${event.name || 'sherehe yetu'}* ni *${venueName}*${venueLocation ? `, mahali ulipo ni *${venueLocation}*` : ''}. Tarehe ni *${event.date || 'Tarehe ya Sherehe'}* kuanzia saa *${event.time || '19:00'} ${event.period || 'Usiku'}*. Karibu sana! 🎉`;
+      botReply = `Habari! Ukumbi wa sherehe ya *${event.name || 'sherehe yetu'}* ni *${venueName}*${venueLocation ? `, mahali ulipo ni *${venueLocation}*` : ''}. Tarehe ni *${formatEventDate(event.date) || 'Tarehe ya Sherehe'}* kuanzia saa *${formatEventTime(event.time || '19:00', event.period || 'Usiku')}*. Karibu sana! 🎉`;
     } else if (lowerText.includes("tarehe") || lowerText.includes("muda") || lowerText.includes("saa") || lowerText.includes("date") || lowerText.includes("time")) {
-      botReply = `Habari! Sherehe ya *${event.name || 'sherehe yetu'}* itafanyika tarehe *${event.date || 'Tarehe ya Sherehe'}* kuanzia saa *${event.time || '19:00'} ${event.period || 'Usiku'}* katika ukumbi wa *${venueName}*${venueLocation ? ` (${venueLocation})` : ''}. Karibu! 🎉`;
+      botReply = `Habari! Sherehe ya *${event.name || 'sherehe yetu'}* itafanyika tarehe *${formatEventDate(event.date) || 'Tarehe ya Sherehe'}* kuanzia saa *${formatEventTime(event.time || '19:00', event.period || 'Usiku')}* katika ukumbi wa *${venueName}*${venueLocation ? ` (${venueLocation})` : ''}. Karibu! 🎉`;
     } else if (lowerText.includes("mchango") || lowerText.includes("pesa") || lowerText.includes("lipa") || lowerText.includes("ahadi") || lowerText.includes("pledge") || lowerText.includes("changia") || lowerText.includes("salio") || lowerText.includes("baki")) {
       if (matchedGuest) {
         const pledgeAmt = Number(matchedGuest.pledgeAmount) || 0;
@@ -1452,7 +1516,7 @@ MWONGOZO MUHIMU:
         botReply = `Habari! 👋\n\nNamba yako ya simu haijaandikishwa kwenye orodha ya wageni wetu bado kwa sherehe ya *${event.name || 'sherehe'}*.\n\nKwa maelezo zaidi au kuweka ahadi/mchango wako, tafadhali wasiliana na waandaji (${event.contact1 || 'Kamati'}). Asante! 🙏`;
       }
     } else {
-      botReply = `Habari! Asante kwa kuwasiliana na Msaidizi wa AI wa sherehe ya *${event.name || 'EVENTCARD'}* 🤖.\n\n• *Tarehe:* ${event.date || '2026-08-08'}\n• *Ukumbi:* ${venueName}\n• *Mawasiliano:* ${event.contact1 || ''}\n\nKwa taarifa zaidi au uthibitisho wa RSVP, tafadhali wasiliana na waandaji.`;
+      botReply = `Habari! Asante kwa kuwasiliana na Msaidizi wa AI wa sherehe ya *${event.name || 'EVENTCARD'}* 🤖.\n\n• *Tarehe:* ${formatEventDate(event.date) || '08.08.2026'}\n• *Ukumbi:* ${venueName}\n• *Mawasiliano:* ${event.contact1 || ''}\n\nKwa taarifa zaidi au uthibitisho wa RSVP, tafadhali wasiliana na waandaji.`;
     }
   }
 
@@ -1495,7 +1559,7 @@ function getParamsForCount(count: number, guestData: any, eventData: any, fallba
     return period;
   };
   const periodVal = translatePeriod(eventData?.period);
-  const timeStr = `${eventData?.time || "12:00"} ${periodVal}`;
+  const timeStr = formatEventTime(eventData?.time || "12:00", periodVal);
 
   const cardLink = guestData?.cardUrl || (guestData?.id ? `https://eventcard.co.tz/card/${guestData.id}` : "https://eventcard.co.tz");
 
@@ -1505,7 +1569,7 @@ function getParamsForCount(count: number, guestData: any, eventData: any, fallba
     guestData?.name || guestFallback, // 1. Guest Name
     eventData?.hostName || hostFallback, // 2. Host Name
     eventData?.name || eventFallback, // 3. Event Name
-    eventData?.date || "", // 4. Date
+    formatEventDate(eventData?.date), // 4. Date
     eventData?.eventHallName || venueFallback, // 5. Venue
     timeStr, // 6. Time
     guestData?.code || guestData?.id || "N/A", // 7. Card Number
@@ -1520,7 +1584,7 @@ function getParamsForCount(count: number, guestData: any, eventData: any, fallba
     guestData?.name || guestFallback, // 1. Guest Name
     eventData?.hostName || hostFallback, // 2. Host Name
     eventData?.name || eventFallback, // 3. Event Name
-    eventData?.date || "", // 4. Date
+    formatEventDate(eventData?.date), // 4. Date
     eventData?.eventHallName || venueFallback, // 5. Venue
     timeStr, // 6. Time
     guestData?.code || guestData?.id || "N/A", // 7. Card Number
@@ -3006,7 +3070,7 @@ function startPaymentRemindersCron() {
 
             // Only remind if they pledged and have a balance
             if (currentPledge > 0 && balance > 0) {
-              const reminderMsg = `Salaam ${guest.name}, tunakukumbusha kuhusu ahadi yako ya TZS ${currentPledge.toLocaleString()} kwa ajili ya ${event.name || 'sherehe'}. Bado kiasi cha TZS ${balance.toLocaleString()}. Tafadhali kamilisha malipo yako kabla ya tarehe ${event.date}. Asante!`;
+              const reminderMsg = `Salaam ${guest.name}, tunakukumbusha kuhusu ahadi yako ya TZS ${currentPledge.toLocaleString()} kwa ajili ya ${event.name || 'sherehe'}. Bado kiasi cha TZS ${balance.toLocaleString()}. Tafadhali kamilisha malipo yako kabla ya tarehe ${formatEventDate(event.date)}. Asante!`;
               
               // Dispatch SMS quietly
               console.log(`[Cron] Sending reminder to ${guest.phone}`);
@@ -8757,7 +8821,7 @@ Lema, Nguvu Moja!`;
       const eventContext = `
 Tukio: ${event.name || 'Harusi / Sherehe'}
 Waandaji: ${event.hostName || 'Kamati ya Sherehe'}
-Tarehe ya Sherehe: ${event.date || 'Haijawekwa'}
+Tarehe ya Sherehe: ${formatEventDate(event.date) || 'Haijawekwa'}
 Mahali / Ukumbi: ${venueName}
 Lengo la Michango (Target Goal): TZS ${targetAmount.toLocaleString()}
 Jumla ya Ahadi / Pledges Zote: TZS ${totalPledged.toLocaleString()}
@@ -8794,7 +8858,7 @@ Swali la Mtumiaji: ${message}
 MWAZO NA MWONGOZO WA KUJIBU:
 1. Ikiwa swali linatoka kwa MGENI WAALIKWA (mfano: anauliza ukumbi uko wapi, tarehe, mchango unalipwaje, RSVP, nguo/dress code):
    - Mjibu kwa ukarimu na heshima kama mgeni rasmi wa sherehe.
-   - Mpe maelekezo ya ukumbi (${venueName}), tarehe ya sherehe (${event.date || 'Iliyoainishwa'}), na jinsi ya kuthibitisha RSVP au kutoa mchango.
+   - Mpe maelekezo ya ukumbi (${venueName}), tarehe ya sherehe (${formatEventDate(event.date) || 'Iliyoainishwa'}), na jinsi ya kuthibitisha RSVP au kutoa mchango.
 
 2. Ikiwa swali linatoka kwa WANAKAMATI / WAANDAJI (mfano: maendeleo ya michango, walioahidi, bajeti, vikumbusho):
    - Toa majibu ya kitaalamu yenye takwimu halisi za ahadi, kiasi kilichokusanywa, na orodha ya walioahidi kutoka kwenye data hapo juu.

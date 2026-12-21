@@ -4,6 +4,7 @@ import { Phone, MessageCircle } from 'lucide-react';
 import { EventDetails, TemplateSettings, Guest } from '../types';
 import { drawCardToCanvas, getCardDimensions } from '../utils/canvasHelper';
 import { useLanguage } from '../context/LanguageContext';
+import { formatEventDate, formatEventTime } from '../utils/dateUtils';
 
 interface GuestInvitePageProps {
   guest: Guest;
@@ -343,7 +344,7 @@ export default function GuestInvitePage({ guest, event, settings, viewMode: prop
                 </h2>
                 {event.date && (
                   <p className="text-xs text-neutral-300 font-bold">
-                    📅 {event.date} {event.time ? `• ${event.time} ${event.period || ''}` : ''}
+                    📅 {formatEventDate(event.date)} {event.time ? `• ${formatEventTime(event.time, event.period)}` : ''}
                   </p>
                 )}
                 {event.coordinates && (
@@ -466,7 +467,7 @@ export default function GuestInvitePage({ guest, event, settings, viewMode: prop
                            ? (isEn ? 'Celebration:' : 'Sherehe ya Pongezi:')
                            : (isEn ? 'Reception:' : 'Sherehe Ukumbini:')}
                        </strong>{' '}
-                       {event.date || ''}{event.time ? ` • ${event.time} ${event.period || ''}` : ''}{event.eventHallName ? ` • ${event.eventHallName}` : ''}
+                       {formatEventDate(event.date)}{event.time ? ` • ${formatEventTime(event.time, event.period)}` : ''}{event.eventHallName ? ` • ${event.eventHallName}` : ''}
                      </p>
                    </div>
                  );

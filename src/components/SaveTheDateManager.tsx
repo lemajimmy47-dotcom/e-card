@@ -7,6 +7,7 @@ import { safeLocalStorage } from '../utils/storage';
 import { convertWebPToJpeg } from '../utils/imageUtils';
 import { isEligibleWhatsAppNumber } from '../utils/phoneUtils';
 import { compactSmsToMax3Parts, getSmsStats, MAX_SMS_3_PARTS_CHARS } from '../utils/smsUtils';
+import { formatEventDate, formatEventTime } from '../utils/dateUtils';
 
 interface Props {
   eventDetails: EventDetails;
@@ -422,7 +423,7 @@ Karibu sana!`);
         return pVal;
       };
       const periodTranslated = translatePeriod(eventDetails.period);
-      const timeVal = `${eventDetails.time || ""} ${periodTranslated}`.trim();
+      const timeVal = formatEventTime(eventDetails.time, periodTranslated);
 
       const venueCombined = eventDetails.venueLocation && eventDetails.venueLocation.trim() && !eventDetails.eventHallName?.toLowerCase().includes(eventDetails.venueLocation.trim().toLowerCase())
         ? `${eventDetails.eventHallName || ''} (${eventDetails.venueLocation.trim()})`
@@ -432,7 +433,7 @@ Karibu sana!`);
         .replace(/{name}/g, guestCleanName)
         .replace(/{host}/g, eventDetails.hostName || (isEn ? 'Our Family' : 'Familia yetu'))
         .replace(/{event_name}/g, eventDetails.name || (isEn ? 'Our Event' : 'Sherehe yetu'))
-        .replace(/{date}/g, eventDetails.date || '')
+        .replace(/{date}/g, formatEventDate(eventDetails.date))
         .replace(/{link}/g, stripLink ? "" : guestLink)
         .replace(/{ukumbi}/g, venueCombined)
         .replace(/{mahali}/g, eventDetails.venueLocation || "")
@@ -514,10 +515,10 @@ Karibu sana!`);
             '{name}': guest.name.toUpperCase(),
             '{host}': eventDetails.hostName || 'Familia yetu',
             '{event_name}': eventDetails.name || 'Sherehe yetu',
-            '{date}': eventDetails.date || '',
+            '{date}': formatEventDate(eventDetails.date),
             '{link}': guestLink,
             '{ukumbi}': eventDetails.eventHallName || "",
-            '{muda}': `${eventDetails.time || ""} ${eventDetails.period || ""}`,
+            '{muda}': formatEventTime(eventDetails.time, eventDetails.period),
             '{card_no}': guest.code || guest.id || "[Code]"
           };
 
@@ -700,10 +701,10 @@ Karibu sana!`);
                 '{name}': g.name.toUpperCase(),
                 '{host}': eventDetails.hostName || 'Familia yetu',
                 '{event_name}': eventDetails.name || 'Sherehe yetu',
-                '{date}': eventDetails.date || '',
+                '{date}': formatEventDate(eventDetails.date),
                 '{link}': guestLink,
                 '{ukumbi}': eventDetails.eventHallName || "",
-                '{muda}': `${eventDetails.time || ""} ${eventDetails.period || ""}`,
+                '{muda}': formatEventTime(eventDetails.time, eventDetails.period),
                 '{card_no}': g.code || g.id || "[Code]"
               };
 
@@ -1002,7 +1003,7 @@ Karibu sana!`);
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-4 text-center select-none font-sans">
               <p className="text-[9px] text-[#fb7185] tracking-widest font-bold uppercase">SAVE THE DATE</p>
               <p className="text-white font-extrabold text-xs tracking-tight truncate uppercase">{eventDetails.name || 'SHEREHE MAALUM'}</p>
-              <p className="text-slate-350 text-[9px] font-mono mt-0.5">Siku: {eventDetails.date}</p>
+              <p className="text-slate-350 text-[9px] font-mono mt-0.5">Siku: {formatEventDate(eventDetails.date)}</p>
             </div>
           </div>
 
@@ -1314,7 +1315,7 @@ Karibu sana!`);
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/40 to-transparent p-4 text-center">
                   <p className="text-[8px] text-rose-355 tracking-widest font-extrabold uppercase">SAVE THE DATE</p>
                   <p className="text-white font-extrabold text-[11px] truncate uppercase">{eventDetails.name || 'SHEREHE MAALUM'}</p>
-                  <p className="text-slate-350 text-[8.5px] font-mono mt-0.5">Siku: {eventDetails.date}</p>
+                  <p className="text-slate-350 text-[8.5px] font-mono mt-0.5">Siku: {formatEventDate(eventDetails.date)}</p>
                 </div>
               </div>
 

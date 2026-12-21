@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Calendar, Heart, Share2, MessageSquare } from 'lucide-react';
 import { Guest, EventDetails } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { formatEventDate } from '../utils/dateUtils';
 
 interface Props {
   guest: Guest;
@@ -104,7 +105,7 @@ export default function GuestSaveTheDatePage({ guest, event, saveTheDateImage, c
               {event.name || (isEn ? "SPECIAL EVENT" : "SHEREHE MAALUM")}
             </p>
             <p className="text-xs text-rose-300 font-bold tracking-widest uppercase mb-3">
-              {isEn ? "DATE:" : "TAREHE:"} {event.date}
+              {isEn ? "DATE:" : "TAREHE:"} {formatEventDate(event.date)}
             </p>
             <div className="w-[100px] h-[1px] bg-rose-500/50 mx-auto mb-2"></div>
             <p className="text-[10px] text-slate-400 italic">
@@ -124,7 +125,7 @@ export default function GuestSaveTheDatePage({ guest, event, saveTheDateImage, c
               {isEn ? "The " : "Familia ya "}<span className="font-bold text-white">{event.hostName || (isEn ? "Hosts" : "Waandaji")}</span> {isEn ? "family is pleased to inform you that the preparations for our " : "inayo furaha kukujulisha kuwa maandalizi ya sherehe yetu ya "}<span className="font-bold text-white">{event.name}</span> {isEn ? "ceremony are progressing with great success." : "yanasonga mbele kwa ufanisi mkubwa."}
             </p>
             <p className="text-xs text-slate-300 leading-relaxed font-sans mt-2">
-              {isEn ? "Please save the date of " : "Tafadhali karibu uhifadhi tarehe ya "}<span className="font-bold text-rose-300">{event.date}</span>. {isEn ? "A formal invitation with a digital admission card and QR Code will be sent to you soon via your phone number. Stay tuned!" : "Mwaliko rasmi ukiwa na kadi ya kiingilio ya kidigitali yenye QR Code utatumwa kwako hivi karibuni kupitia namba yako ya simu. Stay tuned!"}
+              {isEn ? "Please save the date of " : "Tafadhali karibu uhifadhi tarehe ya "}<span className="font-bold text-rose-300">{formatEventDate(event.date)}</span>. {isEn ? "A formal invitation with a digital admission card and QR Code will be sent to you soon via your phone number. Stay tuned!" : "Mwaliko rasmi ukiwa na kadi ya kiingilio ya kidigitali yenye QR Code utatumwa kwako hivi karibuni kupitia namba yako ya simu. Stay tuned!"}
             </p>
           </div>
 

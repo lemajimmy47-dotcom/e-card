@@ -2,6 +2,7 @@ import { motion } from 'motion/react';
 import { MessageSquare, ArrowRight, Clipboard, AlertCircle } from 'lucide-react';
 import { EventDetails } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { formatEventDate, formatEventTime } from '../utils/dateUtils';
 
 interface CardPreviewProps {
   event: EventDetails;
@@ -16,8 +17,8 @@ export default function CardPreview({ event, onNextStep }: CardPreviewProps) {
   const mockMessage = isEn ? `Hello {Guest Name},
 The family of ${event.hostName || "[Host Name]"} is pleased to warmly invite you to the ${event.name || "[Event Name]"} ceremony.
 
-Date: ${event.date || "[Date]"}
-Time: ${event.time || "[Time]"} ${event.period || ""}
+Date: ${formatEventDate(event.date) || "[Date]"}
+Time: ${formatEventTime(event.time, event.period) || "[Time]"}
 Venue: ${event.eventHallName || "[Venue Hall]"}
 Dress Code: ${event.dressCode || "[Dress Code]"}
 Invitation Code: #IP-${event.id?.substring(0, 4)?.toUpperCase() || 'XXXX'}
@@ -27,8 +28,8 @@ Get your digital card and RSVP here:
   : `Habari {Jina la Mgeni},
 Familia ya ${event.hostName || "[Jina la Mwenyeji]"} inakualika kwa furaha kushiriki katika sherehe ya ${event.name || "[Jina la Sherehe / Harusi]"}.
 
-Siku: Tarehe ${event.date || "[Tarehe]"}
-Saa: ${event.time || "[Saa]"} ${event.period || ""}
+Siku: Tarehe ${formatEventDate(event.date) || "[Tarehe]"}
+Saa: ${formatEventTime(event.time, event.period) || "[Saa]"}
 Ukumbi: ${event.eventHallName || "[Jina la Ukumbi]"}
 Mavazi (Dress Code): ${event.dressCode || "[Mavazi ya Sherehe]"}
 Code ya Mwaliko: #IP-${event.id?.substring(0, 4)?.toUpperCase() || 'XXXX'}
