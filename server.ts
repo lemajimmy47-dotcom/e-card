@@ -9240,11 +9240,26 @@ Tafadhali toa majibu kwenye mfumo wa JSON pekee wenye muundo ufuatao bila maelez
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
+    let appBuildId = String(Date.now());
+    try {
+      const versionFile = path.join(distPath, "version.json");
+      if (fs.existsSync(versionFile)) {
+        const parsed = JSON.parse(fs.readFileSync(versionFile, "utf8"));
+        if (parsed && parsed.buildId) appBuildId = String(parsed.buildId);
+      }
+    } catch {}
+    app.get("/api/app-version", (_req, res) => {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
+      res.json({ buildId: appBuildId });
+    });
     app.use((req, res, next) => {
       if (
         req.path === "/sw.js" ||
         req.path === "/registerSW.js" ||
         req.path === "/manifest.webmanifest" ||
+        req.path === "/version.json" ||
         req.path === "/" ||
         req.path.endsWith(".html")
       ) {
@@ -9256,7 +9271,7 @@ Tafadhali toa majibu kwenye mfumo wa JSON pekee wenye muundo ufuatao bila maelez
     });
     app.use(express.static(distPath, {
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith("sw.js") || filePath.endsWith("index.html") || filePath.endsWith("registerSW.js")) {
+        if (filePath.endsWith("sw.js") || filePath.endsWith("index.html") || filePath.endsWith("registerSW.js") || filePath.endsWith("version.json")) {
           res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
         }
       },

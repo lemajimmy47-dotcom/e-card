@@ -51,25 +51,47 @@
               regs[i].unregister();
             }
           }).catch(function() {});
-        } else if ('caches' in window && (location.search.indexOf('st=') !== -1 || location.search.indexOf('scanner_token=') !== -1)) {
-          // One-time cleanup if an older production SW cached legacy scanner JS in a normal browser
-          caches.keys().then(function(keys) {
-            var legacyKeys = keys.filter(function(k) {
-              return k.indexOf('workbox-precache') !== -1 || k.indexOf('pages-navigation-cache') !== -1;
-            });
-            if (legacyKeys.length > 0 && !sessionStorage.getItem('ec_portal_cache_purged_v2')) {
-              Promise.all(legacyKeys.map(function(k) { return caches.delete(k); })).then(function() {
-                if ('serviceWorker' in navigator) {
-                  navigator.serviceWorker.getRegistrations().then(function(regs) {
-                    return Promise.all(regs.map(function(r) { return r.update().catch(function() {}); }));
-                  }).finally(function() {
-                    try { sessionStorage.setItem('ec_portal_cache_purged_v2', '1'); } catch (e) {}
-                    location.reload();
+        } else {
+          // Auto-detect new production deploys and clear stale Workbox/navigation caches on ALL routes
+          // (preserves localStorage logins and event data; never loops thanks to ec_app_build_id guard)
+          try {
+            fetch('/api/app-version?t=' + Date.now(), { cache: 'no-store' })
+              .then(function(r) { return r.ok ? r.json() : null; })
+              .then(function(data) {
+                var liveBuildId = data && data.buildId ? String(data.buildId) : '';
+                if (!liveBuildId) return;
+                var prevBuildId = null;
+                try { prevBuildId = localStorage.getItem('ec_app_build_id'); } catch (e) {}
+                if (prevBuildId === liveBuildId) return;
+                var checkAndPurge = function() {
+                  if (!('caches' in window)) return Promise.resolve(false);
+                  return caches.keys().then(function(keys) {
+                    var staleKeys = keys.filter(function(k) {
+                      return k.indexOf('workbox-precache') !== -1 || k.indexOf('pages-navigation-cache') !== -1;
+                    });
+                    if (staleKeys.length === 0) return false;
+                    return Promise.all(staleKeys.map(function(k) { return caches.delete(k); })).then(function() {
+                      return true;
+                    });
+                  }).catch(function() { return false; });
+                };
+                checkAndPurge().then(function(didPurge) {
+                  try { localStorage.setItem('ec_app_build_id', liveBuildId); } catch (e) {}
+                  var shouldReload = didPurge || Boolean(prevBuildId && prevBuildId !== liveBuildId);
+                  var updateSw = ('serviceWorker' in navigator)
+                    ? navigator.serviceWorker.getRegistrations().then(function(regs) {
+                        return Promise.all(regs.map(function(reg) { return reg.update().catch(function() {}); }));
+                      }).catch(function() {})
+                    : Promise.resolve();
+                  updateSw.finally(function() {
+                    if (shouldReload) {
+                      location.reload();
+                    }
                   });
-                }
-              }).catch(function() {});
-            }
-          }).catch(function() {});
+                });
+              })
+              .catch(function() {});
+          } catch (e) {}
         }
       })();
     </script>

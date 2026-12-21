@@ -5,8 +5,20 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const buildId = String(Date.now());
   return {
     plugins: [
+      {
+        name: 'emit-app-version',
+        apply: 'build',
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'version.json',
+            source: JSON.stringify({ buildId, builtAt: new Date().toISOString() }),
+          });
+        },
+      },
       {
         name: 'disable-hmr-ws-connect',
         apply: 'serve',
@@ -83,7 +95,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           runtimeCaching: [
             {
-              urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+              urlPattern: ({ url }) => url.pathname.startsWith('/api/') || url.pathname === '/version.json',
               handler: 'NetworkOnly',
             },
             {
