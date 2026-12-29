@@ -26,10 +26,13 @@ import {
   X,
   Check,
   Receipt,
-  Scale
+  Scale,
+  ShieldOff,
+  RotateCcw
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { UwalemiFinePaymentModal } from './UwalemiFinePaymentModal';
+import { UwalemiWaiveFineModal } from './UwalemiWaiveFineModal';
 import { calculateMemberFeeDebt, normalizePaymentMethod, MONTH_NAMES_SW } from '../../services/uwalemiService';
 import { generatePaymentReceiptPDF, downloadPdfDocument, loadUwalemiLogoAsBase64 } from '../../services/uwalemiPdfGenerator';
 
@@ -60,6 +63,8 @@ export const UwalemiMembers: React.FC<Props> = ({ state, onSaveState, onOpenSmsF
   const [fineModalMeetingId, setFineModalMeetingId] = useState<string | undefined>(undefined);
   const [fineModalType, setFineModalType] = useState<'kikao' | 'ada_late_fee' | 'nyingine'>('kikao');
   const [fineModalAmount, setFineModalAmount] = useState<number | undefined>(undefined);
+  const [waiveFineMember, setWaiveFineMember] = useState<UwalemiMember | null>(null);
+  const [confirmRestoreFineId, setConfirmRestoreFineId] = useState<string | null>(null);
 
   // Custom Confirmation Dialog States
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -1734,11 +1739,24 @@ export const UwalemiMembers: React.FC<Props> = ({ state, onSaveState, onOpenSmsF
                     <div className="space-y-3">
                       {/* Summary Cards */}
                       <div className="grid grid-cols-2 gap-2">
-                        <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
-                          <div className="text-[10px] text-slate-400">Deni la Faini ya Ada (&gt;3M)</div>
-                          <div className={`text-sm font-bold ${mDebt.lateFeePenalty > 0 ? 'text-rose-400' : 'text-slate-400'}`}>
-                            TZS {mDebt.lateFeePenalty.toLocaleString()}
+                        <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] text-slate-400">Deni la Faini ya Ada (&gt;3M)</div>
+                            <div className={`text-sm font-bold ${mDebt.lateFeePenalty > 0 ? 'text-rose-400' : 'text-slate-400'}`}>
+                              TZS {mDebt.lateFeePenalty.toLocaleString()}
+                            </div>
                           </div>
+                          {mDebt.lateFeePenalty > 0 && !readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setWaiveFineMember(viewingStatementMember)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-600 border border-amber-500/35 text-amber-300 hover:text-white text-[10px] font-bold transition-all cursor-pointer shrink-0"
+                              title="Samehe au ondoa faini hii iliyotokea kimakosa bila kurekodi malipo ya uongo"
+                            >
+                              <ShieldOff className="w-3 h-3" />
+                              Samehe
+                            </button>
+                          )}
                         </div>
                         <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
                           <div className="text-[10px] text-slate-400">Deni la Faini za Vikao</div>
@@ -1747,6 +1765,88 @@ export const UwalemiMembers: React.FC<Props> = ({ state, onSaveState, onOpenSmsF
                           </div>
                         </div>
                       </div>
+
+                      {/* Waived Late Fine Audit History */}
+                      {(() => {
+                        const waivedRecords = (state.accruedFines || []).filter(
+                          (af) =>
+                            (af.memberId === viewingStatementMember.id || (viewingStatementMember.memberNo && af.memberNo === viewingStatementMember.memberNo)) &&
+                            af.fineType === 'ada_late_fee' &&
+                            ((Number(af.waivedAmount) || 0) > 0 || af.status === 'waived')
+                        );
+                        if (waivedRecords.length === 0) return null;
+                        return (
+                          <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 space-y-2">
+                            <div className="text-[10px] font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                              <ShieldOff className="w-3 h-3" />
+                              Faini Zilizosamehewa / Kuondolewa:
+                            </div>
+                            {waivedRecords.map((wr) => {
+                              const wAmt = Number(wr.waivedAmount) || 0;
+                              return (
+                                <div key={wr.id} className="flex items-start justify-between gap-2 text-[11px] bg-slate-950/60 border border-amber-500/15 rounded-lg p-2">
+                                  <div className="space-y-0.5 min-w-0">
+                                    <div className="font-bold text-amber-200">
+                                      TZS {wAmt.toLocaleString()} {wr.waivedDate ? <span className="text-[10px] font-normal text-slate-400">({wr.waivedDate})</span> : null}
+                                    </div>
+                                    {wr.waivedReason && (
+                                      <div className="text-slate-300 text-[10px] leading-snug">{wr.waivedReason}</div>
+                                    )}
+                                  </div>
+                                  {!readOnly && (
+                                    confirmRestoreFineId === wr.id ? (
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            const updatedAccrued = (state.accruedFines || []).map((af) => {
+                                              if (af.id !== wr.id) return af;
+                                              const paid = Number(af.paidAmount) || 0;
+                                              const restoredAmt = (Number(af.amount) || 0) + (Number(af.waivedInPeriodAmount) || 0);
+                                              return {
+                                                ...af,
+                                                amount: restoredAmt,
+                                                waivedAmount: 0,
+                                                waivedDate: undefined,
+                                                waivedPeriod: undefined,
+                                                waivedInPeriodAmount: 0,
+                                                waivedReason: undefined,
+                                                status: (paid >= restoredAmt ? 'paid' : paid > 0 ? 'partial' : 'unpaid') as 'unpaid' | 'paid' | 'partial',
+                                              };
+                                            });
+                                            setConfirmRestoreFineId(null);
+                                            await onSaveState({ ...state, accruedFines: updatedAccrued });
+                                          }}
+                                          className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold cursor-pointer"
+                                        >
+                                          Ndiyo
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmRestoreFineId(null)}
+                                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold cursor-pointer"
+                                        >
+                                          Hapana
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmRestoreFineId(wr.id)}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold shrink-0 cursor-pointer"
+                                        title="Rejesha faini hii"
+                                      >
+                                        <RotateCcw className="w-3 h-3" />
+                                        Rejesha
+                                      </button>
+                                    )
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
 
                       {/* Meeting fines breakdown */}
                       {memberMeetings.length > 0 && (
@@ -2056,6 +2156,14 @@ export const UwalemiMembers: React.FC<Props> = ({ state, onSaveState, onOpenSmsF
             if (mem) onOpenSmsForMember(mem);
           }
         } : undefined}
+      />
+      {/* Waive / Remove Accidental Late Fine Modal */}
+      <UwalemiWaiveFineModal
+        isOpen={Boolean(waiveFineMember)}
+        onClose={() => setWaiveFineMember(null)}
+        member={waiveFineMember}
+        state={state}
+        onSaveState={onSaveState}
       />
     </div>
   );

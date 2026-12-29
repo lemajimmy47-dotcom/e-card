@@ -326,14 +326,29 @@ export function autoAccrueLateFeeFines(s: UwalemiState, activeUntickedMonth?: { 
       if (existingIdx >= 0) {
         const ex = accruedFines[existingIdx];
         // KANUNI KUU: Faini haipungui wala kuondoka hata mwanachama akilipa ada zote!
-        // Faini inaweza tu kuongezeka ikiwa ataongeza miezi ya uchelewaji.
-        const targetAmt = Math.max(Number(ex.amount) || 0, calculatedPenalty);
-        if (ex.amount !== targetAmt || (targetAmt === calculatedPenalty && ex.reason !== fineReason)) {
+        // Ikiwa faini imesamehewa kwenye mwezi huu (waivedPeriod === activePeriod),
+        // tunazuia isijirudie tena ndani ya mwezi huohuo.
+        // Ikifika tarehe 1 ya mwezi mpya (activePeriod > waivedPeriod),
+        // activeWaivedForPeriod inarudi 0 na faini mpya inatozwa kama kawaida bila "credit" ya bure.
+        const activePeriod = `${currentYear}-${String(currentMonth).padStart(2, '0')}`;
+        const activeWaivedForPeriod = ex.waivedPeriod === activePeriod ? (Number(ex.waivedInPeriodAmount) || 0) : 0;
+        const effectiveCalculatedPenalty = Math.max(0, calculatedPenalty - activeWaivedForPeriod);
+        const targetAmt = Math.max(Number(ex.amount) || 0, effectiveCalculatedPenalty);
+        const paidAmt = Number(ex.paidAmount) || 0;
+        const nextStatus: 'unpaid' | 'paid' | 'partial' | 'waived' =
+          targetAmt === 0 && (Number(ex.waivedAmount) || 0) > 0
+            ? 'waived'
+            : paidAmt >= targetAmt
+            ? 'paid'
+            : paidAmt > 0
+            ? 'partial'
+            : 'unpaid';
+        if (ex.amount !== targetAmt || ex.status !== nextStatus || (targetAmt > 0 && targetAmt === effectiveCalculatedPenalty && ex.reason !== fineReason)) {
           accruedFines[existingIdx] = {
             ...ex,
             amount: targetAmt,
-            reason: targetAmt > calculatedPenalty ? ex.reason : fineReason,
-            status: (ex.paidAmount || 0) >= targetAmt ? 'paid' : (ex.paidAmount || 0) > 0 ? 'partial' : 'unpaid'
+            reason: targetAmt > 0 && targetAmt === effectiveCalculatedPenalty ? fineReason : ex.reason,
+            status: nextStatus,
           };
           changed = true;
         }
@@ -715,14 +730,23 @@ export function calculateMemberFeeDebt(
     member.id === 'uwl-mem-1787293910280-307';
 
   // Faini za ada zilizowahi kuingizwa au kujilimbikiza kwenye accruedFines za mwanachama huyu
-  const accruedLateFines = isJimson ? 0 : (state.accruedFines || [])
-    .filter(af => (af.memberId === member.id || (member.memberNo && af.memberNo === member.memberNo)) && af.fineType === 'ada_late_fee')
-    .reduce((sum, af) => sum + (Number(af.amount) || 0), 0);
+  const memberLateAccruedRecords = isJimson ? [] : (state.accruedFines || [])
+    .filter(af => (af.memberId === member.id || (member.memberNo && af.memberNo === member.memberNo)) && af.fineType === 'ada_late_fee');
+  const accruedLateFines = memberLateAccruedRecords.reduce((sum, af) => sum + (Number(af.amount) || 0), 0);
+
+  // Msamaha uliofanyika ndani ya mwezi huu (activePeriod) hupunguza currentUnpaidPenalty ya mwezi huu pekee,
+  // ili isijirudie hapo hapo. Ikifika tarehe 1 ya mwezi mpya, msamaha huo hauzuii faini mpya.
+  const activePeriod = `${currentY}-${String(currentM).padStart(2, '0')}`;
+  const activeWaivedForPeriod = memberLateAccruedRecords
+    .filter(af => af.waivedPeriod === activePeriod)
+    .reduce((sum, af) => sum + (Number(af.waivedInPeriodAmount) || 0), 0);
+  const effectiveCurrentPenalty = isJimson ? 0 : Math.max(0, currentUnpaidPenalty - activeWaivedForPeriod);
 
   // Kiasi cha jumla cha faini iliyopatikana:
-  // Inakuwa kiasi cha juu zaidi kati ya kilichotokana na miezi ya sasa isiyolipwa NA kile kilichowahi kutozwa/kujilimbikiza kwenye accruedFines.
+  // Inakuwa kiasi cha juu zaidi kati ya kilichotokana na miezi ya sasa isiyolipwa (baada ya msamaha wa mwezi huu)
+  // NA kile kilichowahi kutozwa/kujilimbikiza kwenye accruedFines.
   // Mwanachama akilipa ada pekee bila kulipa faini, faini aliyokuwa nayo inabaki thabiti na ISIONDOKE ki-automatic hadi ilipwe kupitia malipo ya faini.
-  const totalAssessedLatePenalty = isJimson ? 0 : Math.max(accruedLateFines, currentUnpaidPenalty);
+  const totalAssessedLatePenalty = isJimson ? 0 : Math.max(accruedLateFines, effectiveCurrentPenalty);
 
   // Faini za ada zilizokwisha lipwa na mwanachama huyu (kupitia finePayments)
   const lateFinesPaid = isJimson ? 0 : (state.finePayments || [])
@@ -730,6 +754,8 @@ export function calculateMemberFeeDebt(
     .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
   // Salio la Faini ya Kuchelewa Ada
+  // (Faini iliyosamehewa hupunguza af.amount moja kwa moja; hivyo ikifika tarehe 1 mwezi mpya
+  //  na mwanachama akachelewa tena >miezi 3, currentUnpaidPenalty itamtoza faini mpya kama kawaida.)
   const lateFeePenalty = isJimson ? 0 : Math.max(0, totalAssessedLatePenalty - lateFinesPaid);
   const penaltyMonthsCount = lateFeePenalty > 0 ? Math.ceil(lateFeePenalty / 5000) : 0;
 

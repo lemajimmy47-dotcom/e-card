@@ -142,8 +142,13 @@ export interface UwalemiAccruedFine {
   month?: number;
   amount: number;
   assessedDate: string;
-  status: 'unpaid' | 'paid' | 'partial';
+  status: 'unpaid' | 'paid' | 'partial' | 'waived';
   paidAmount?: number;
+  waivedAmount?: number;
+  waivedDate?: string;
+  waivedPeriod?: string;
+  waivedInPeriodAmount?: number;
+  waivedReason?: string;
 }
 
 export interface UwalemiMeeting {

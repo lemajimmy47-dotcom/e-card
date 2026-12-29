@@ -28,7 +28,8 @@ import {
   Coins,
   Edit2,
   Pencil,
-  Check
+  Check,
+  ShieldOff
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { 
@@ -42,6 +43,7 @@ import {
   normalizePaymentMethod
 } from '../../services/uwalemiService';
 import { UwalemiFinePaymentModal } from './UwalemiFinePaymentModal';
+import { UwalemiWaiveFineModal } from './UwalemiWaiveFineModal';
 import { 
   generateFinancialReportPDF, 
   generateMembersLedgerPDF, 
@@ -93,6 +95,7 @@ export const UwalemiReports: React.FC<Props> = ({ state, onSaveState, onOpenSmsW
   const [finePaymentModalMemberId, setFinePaymentModalMemberId] = useState<string | undefined>(undefined);
   const [finePaymentModalMeetingId, setFinePaymentModalMeetingId] = useState<string | undefined>(undefined);
   const [finePaymentModalType, setFinePaymentModalType] = useState<'kikao' | 'ada_late_fee' | 'nyingine'>('kikao');
+  const [waiveFineMember, setWaiveFineMember] = useState<any | null>(null);
   const [finePaymentModalAmount, setFinePaymentModalAmount] = useState<number | undefined>(undefined);
 
   // Edit Existing Fine Payment Modal state
@@ -2246,6 +2249,18 @@ Lipa kupitia {lipaNamba}. Tafadhali kamilisha malipo yako kuepuka faini ya ziada
                                 </button>
                               )}
 
+                              {onSaveState && d.lateFeeDebt > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setWaiveFineMember(d.member)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-600 text-amber-300 hover:text-white text-[11px] font-semibold transition-all cursor-pointer border border-amber-500/35"
+                                  title="Samehe au ondoa faini ya ada iliyotokea kimakosa bila kuhesabiwa kama malipo"
+                                >
+                                  <ShieldOff className="w-3 h-3" />
+                                  Samehe
+                                </button>
+                              )}
+
                               {hasFines && onOpenSmsWithTemplate && (
                                 <button
                                   onClick={() => {
@@ -3010,6 +3025,16 @@ Lipa kupitia {lipaNamba}. Tafadhali kamilisha malipo yako kuepuka faini ya ziada
             </form>
           </div>
         </div>
+      )}
+
+      {onSaveState && (
+        <UwalemiWaiveFineModal
+          isOpen={Boolean(waiveFineMember)}
+          onClose={() => setWaiveFineMember(null)}
+          member={waiveFineMember}
+          state={state}
+          onSaveState={onSaveState}
+        />
       )}
     </div>
   );
