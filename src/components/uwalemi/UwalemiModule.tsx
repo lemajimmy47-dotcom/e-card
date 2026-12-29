@@ -36,7 +36,10 @@ import {
   Eye,
   KeyRound,
   X,
-  Receipt
+  Receipt,
+  ChevronDown,
+  ChevronUp,
+  Menu
 } from 'lucide-react';
 
 interface Props {
@@ -56,6 +59,7 @@ export const UwalemiModule: React.FC<Props> = ({ onBackToMainApp, initialReadOnl
   const [pinInput, setPinInput] = useState<string>('');
   const [pinError, setPinError] = useState<string>('');
   const [copiedReadOnlyLink, setCopiedReadOnlyLink] = useState<boolean>(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
 
   // Cross-tab SMS payload trigger
   const [smsPayload, setSmsPayload] = useState<{
@@ -170,7 +174,7 @@ export const UwalemiModule: React.FC<Props> = ({ onBackToMainApp, initialReadOnl
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white" id="uwalemi-app-root">
       {/* UWALEMI Top Bar */}
       <header className="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-xl border-b border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
             {/* Brand */}
             <div className="flex items-center gap-3">
@@ -228,45 +232,13 @@ export const UwalemiModule: React.FC<Props> = ({ onBackToMainApp, initialReadOnl
               )}
             </div>
           </div>
-
-          {/* Navigation Tabs Horizontal Scrollable */}
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-2 border-t border-slate-800/60 text-xs">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  onClick={() => {
-                    setActiveTab(item.key);
-                    setSmsPayload(null);
-                  }}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950/40'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-                  <span>{item.label}</span>
-                  {item.badge && item.badge !== '' && (
-                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      isActive ? 'bg-emerald-700 text-white' : 'bg-slate-800 text-slate-400'
-                    }`}>
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
         </div>
       </header>
 
       {/* Read-Only Member Banner or Admin Status Bar */}
       {isReadOnly ? (
         <div className="bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 border-b border-emerald-500/30 px-4 py-2.5">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs">
+          <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs">
             <div className="flex items-center gap-2 text-emerald-300 font-medium">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
               <span>
@@ -288,7 +260,7 @@ export const UwalemiModule: React.FC<Props> = ({ onBackToMainApp, initialReadOnl
         </div>
       ) : (
         <div className="bg-slate-900 border-b border-slate-800 px-4 py-2">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs">
+          <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs">
             <div className="flex items-center gap-2 text-slate-300">
               <span className="w-2 h-2 rounded-full bg-blue-400" />
               <span>
@@ -325,8 +297,90 @@ export const UwalemiModule: React.FC<Props> = ({ onBackToMainApp, initialReadOnl
         </div>
       )}
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      {/* Main Content Area with Vertical Module Column */}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div className="flex flex-col lg:flex-row items-start gap-6">
+          {/* Vertical Column Navigation Sidebar */}
+          <aside className="w-full lg:w-64 lg:shrink-0 lg:sticky lg:top-20 lg:self-start">
+            <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-2.5 shadow-xl">
+              {/* Mobile Collapsible Header */}
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen((v) => !v)}
+                className="lg:hidden w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-950/70 border border-slate-800 text-xs font-bold text-white cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Menu className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="truncate">
+                    Moduli: {navItems.find((n) => n.key === activeTab)?.label || 'Dashibodi Kuu'}
+                  </span>
+                </span>
+                {mobileNavOpen ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                )}
+              </button>
+
+              {/* Desktop Label */}
+              <div className="hidden lg:flex items-center justify-between px-3 pt-1 pb-2.5 mb-1 border-b border-slate-800/80">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                  Moduli za UWALEMI
+                </span>
+                <span className="text-[10px] font-semibold text-slate-500">
+                  {navItems.length}
+                </span>
+              </div>
+
+              {/* Vertical Column List */}
+              <nav
+                className={`${mobileNavOpen ? 'flex mt-2' : 'hidden'} lg:flex flex-col gap-1 text-xs`}
+                aria-label="Moduli za UWALEMI"
+              >
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(item.key);
+                        setSmsPayload(null);
+                        setMobileNavOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl font-semibold text-left transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950/50'
+                          : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge && item.badge !== '' && (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold shrink-0 ${
+                            item.badge === 'LIVE'
+                              ? 'bg-rose-500 text-white'
+                              : isActive
+                              ? 'bg-emerald-700 text-white'
+                              : 'bg-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </aside>
+
+          {/* Active Module Content */}
+          <div className="flex-1 min-w-0 w-full">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-24 text-slate-400">
             <RefreshCw className="w-8 h-8 animate-spin text-emerald-500 mb-3" />
@@ -455,6 +509,8 @@ export const UwalemiModule: React.FC<Props> = ({ onBackToMainApp, initialReadOnl
             )}
           </>
         )}
+          </div>
+        </div>
 
         {/* Modal: Admin PIN Unlock */}
         {showAdminPinModal && (
@@ -585,7 +641,7 @@ export const UwalemiModule: React.FC<Props> = ({ onBackToMainApp, initialReadOnl
 
       {/* Footer */}
       <footer className="bg-slate-950 border-t border-slate-900 py-6 text-center text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div>
             © {new Date().getFullYear()} {state.groupSettings?.groupName || 'UWALEMI'} • Mfumo wa Usimamizi wa Kikundi cha Kijamii (Kuanzia 2023)
           </div>
