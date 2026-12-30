@@ -297,6 +297,67 @@ const drawOfficialHeader = (
 };
 
 /**
+ * Draw compact official UWALEMI header with logo (fits nicely on single-page Portrait reports)
+ */
+const drawCompactUwalemiHeader = (
+  doc: jsPDF,
+  state: UwalemiState,
+  logoBase64Override?: string
+): number => {
+  const groupName = state.groupSettings?.groupName || 'UWALEMI';
+  const slogan = state.groupSettings?.slogan && !state.groupSettings.slogan.includes('Shida na Raha')
+    ? state.groupSettings.slogan
+    : 'Lema, Nguvu Moja.';
+
+  const logoB64 = logoBase64Override || cachedUwalemiLogoBase64;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const rightMargin = pageWidth - 14;
+
+  // Thin emerald top bar
+  doc.setFillColor(5, 150, 105);
+  doc.rect(0, 0, pageWidth, 4, 'F');
+
+  let textStartX = 14;
+  if (logoB64) {
+    try {
+      const format = logoB64.includes('image/png') || logoB64.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+      doc.addImage(logoB64, format, 14, 6.5, 14, 14, 'UWALEMI_COMPACT_LOGO', 'FAST');
+      textStartX = 31.5;
+    } catch (e) {
+      console.warn('Could not add compact logo to PDF header:', e);
+    }
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(groupName.toUpperCase(), textStartX, 12.5);
+
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`"${slogan}"`, textStartX, 16.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(5, 150, 105);
+  doc.text('CHAMA CHA KIJAMII CHA KUSAIDIANA NA KUSTAWISHANA', textStartX, 20);
+
+  const nowStr = new Date().toLocaleString('sw-TZ', { dateStyle: 'medium', timeStyle: 'short' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  doc.setTextColor(100, 116, 139);
+  doc.text(`Tarehe & Muda: ${nowStr}`, rightMargin, 13, { align: 'right' });
+  doc.text('Taarifa Rasmi ya UWALEMI', rightMargin, 17, { align: 'right' });
+
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.4);
+  doc.line(14, 22.5, rightMargin, 22.5);
+
+  return 27.5;
+};
+
+/**
  * Draw Official Signatures block at bottom
  */
 const drawSignatures = (doc: jsPDF, startY: number, members: UwalemiMember[] = []) => {
@@ -1756,13 +1817,13 @@ export const generateMonthlyFeeMatrixReportPDF = (
   const monthlyPayments = state.monthlyPayments || [];
   const targetYear = periodFilter.year || new Date().getFullYear();
 
-  let currentY = 18;
+  let currentY = drawCompactUwalemiHeader(doc, state);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(9);
   doc.setTextColor(0, 0, 0);
   doc.text(`JEDWALI LA MCHANGANUO WA ADA KILA MWEZI (MIAKA / MIEZI YA ${targetYear}):`, 14, currentY);
-  currentY += 4;
+  currentY += 3.5;
 
   const monthShorts = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const matrixRows = members.map((m, idx) => {
@@ -1787,7 +1848,7 @@ export const generateMonthlyFeeMatrixReportPDF = (
     ]],
     body: matrixRows,
     theme: 'grid',
-    styles: { cellPadding: 1.2, textColor: [0, 0, 0] },
+    styles: { cellPadding: 1.1, textColor: [0, 0, 0] },
     headStyles: { fillColor: [189, 215, 238], textColor: [0, 0, 0], fontSize: 6.5, fontStyle: 'bold', halign: 'center', lineWidth: 0.3, lineColor: [100, 116, 139] },
     bodyStyles: { textColor: [0, 0, 0], fontSize: 5.5, halign: 'center', lineWidth: 0.3, lineColor: [148, 163, 184] },
     columnStyles: {
@@ -1802,7 +1863,7 @@ export const generateMonthlyFeeMatrixReportPDF = (
   });
 
   // @ts-ignore
-  currentY = doc.lastAutoTable.finalY + 12;
+  currentY = doc.lastAutoTable.finalY + 9;
   drawSignatures(doc, currentY, state.members || []);
 
   addUwalemiReportWatermark(doc);
@@ -1963,52 +2024,37 @@ export const generateFinesReportPDF = (
   state: UwalemiState,
   periodFilter: ReportPeriodFilter
 ): jsPDF => {
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const members = sortMembersByLeadership(state.members || []);
   const meetings = state.meetings || [];
+  const defaultAbsentFine = state.groupSettings?.meetingFineDefault || 10000;
+  const defaultLateFine = state.groupSettings?.meetingFineLateDefault || 2000;
 
-  const periodLabel = periodFilter.periodLabel || 'Kipindi Chote';
-  let currentY = drawOfficialHeader(
-    doc,
-    state,
-    'RIPOTI MAALUM YA FAINI NA ADHABU ZA WANACHAMA',
-    `Kipindi: ${periodLabel} • Kanuni ya Faini ya Ada: TZS 5,000 kila mwezi unaozidi miezi 3 ya deni`
-  );
+  const periodLabel = periodFilter.periodLabel || String(periodFilter.year || new Date().getFullYear());
+  let currentY = drawCompactUwalemiHeader(doc, state);
 
-  // 1. Gather all fines metrics categorized:
-  // (a) Faini ya Kuchelewesha Ada (>miezi 3)
-  // (b) Faini ya Kuchelewa Kwenye Kikao
-  // (c) Faini ya Kutokuhudhuria Kikao / Utoro
-  let totalMembersWithFineDebt = 0;
-  let totalMembersWithFinePaid = 0;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(0, 0, 0);
+  doc.text(`JEDWALI LA FAINI ZA WANACHAMA (${periodLabel.toUpperCase()}):`, 14, currentY);
+  currentY += 3.5;
 
   let totalLateFeeDebt = 0;
-  let totalLateFeePaid = 0;
+  let totalMeetingDebt = 0;
+  let totalPaidAll = 0;
+  let totalDebtAll = 0;
 
-  let totalMeetingLateDebt = 0;
-  let totalMeetingLatePaid = 0;
+  const formatNum = (val: number): string =>
+    val > 0 ? val.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) : '0';
 
-  let totalMeetingAbsentDebt = 0;
-  let totalMeetingAbsentPaid = 0;
-
-  const memberRowsData: any[] = [];
-  const detailedMeetingFines: any[] = [];
-
-  members.forEach(m => {
-    // Late fee penalty
+  const tableRows = members.map((m, idx) => {
     const debtInfo = calculateMemberFeeDebt(m, state);
     const lateFee = debtInfo.lateFeePenalty || 0;
-    const unpaidMonthsCount = debtInfo.unpaidCount || 0;
-    const penaltyMonths = debtInfo.penaltyMonthsCount || 0;
 
-    // Meeting fines in period
     let meetingLateDebt = 0;
     let meetingLatePaid = 0;
     let meetingAbsentDebt = 0;
     let meetingAbsentPaid = 0;
-
-    const defaultAbsentFine = state.groupSettings?.meetingFineDefault || 10000;
-    const defaultLateFine = state.groupSettings?.meetingFineLateDefault || 2000;
 
     meetings.forEach(mtg => {
       const iso = normalizeDateToISO(mtg.date);
@@ -2030,16 +2076,6 @@ export const generateFinesReportPDF = (
               if (att.finePaid) meetingLatePaid += fAmt;
               else meetingLateDebt += fAmt;
             }
-
-            detailedMeetingFines.push({
-              date: mtg.date,
-              title: mtg.title || 'Mkutano wa UWALEMI',
-              memberNo: m.memberNo,
-              memberName: getMemberDisplayName(m),
-              amount: fAmt,
-              paid: !!att.finePaid,
-              reason: att.fineReason || (att.status === 'absent' ? 'Kutohudhuria Kikao / Utoro' : 'Kuchelewa Kwenye Kikao')
-            });
           }
         }
       }
@@ -2077,261 +2113,100 @@ export const generateFinesReportPDF = (
       meetingAbsentDebt = Math.max(0, meetingAbsentDebt - receiptsMeetingAbsentPaid);
     }
 
-    const totalMemberFineDebt = lateFee + meetingLateDebt + meetingAbsentDebt;
+    const meetingDebt = meetingLateDebt + meetingAbsentDebt;
+    const totalMemberFineDebt = lateFee + meetingDebt;
     const totalMemberFinePaid = lateFeePaid + meetingLatePaid + meetingAbsentPaid + receiptsOtherPaid;
-    const totalMemberFines = totalMemberFineDebt + totalMemberFinePaid;
-
-    if (totalMemberFineDebt > 0) {
-      totalMembersWithFineDebt++;
-    }
-    if (totalMemberFinePaid > 0 && totalMemberFineDebt === 0) {
-      totalMembersWithFinePaid++;
-    }
 
     totalLateFeeDebt += lateFee;
-    totalLateFeePaid += lateFeePaid;
-    totalMeetingLateDebt += meetingLateDebt;
-    totalMeetingLatePaid += meetingLatePaid;
-    totalMeetingAbsentDebt += meetingAbsentDebt;
-    totalMeetingAbsentPaid += meetingAbsentPaid;
+    totalMeetingDebt += meetingDebt;
+    totalPaidAll += totalMemberFinePaid;
+    totalDebtAll += totalMemberFineDebt;
 
-    let feeDebtNote = 'Hakuna deni';
-    if (unpaidMonthsCount > 0) {
-      if (penaltyMonths > 0) {
-        feeDebtNote = `${unpaidMonthsCount}M (${penaltyMonths} ya faini Mz 6+)`;
-      } else {
-        feeDebtNote = `${unpaidMonthsCount}M (Ada)`;
-      }
-    }
-
-    let statusText = 'Hakuna Faini';
+    let statusText = '-';
     if (totalMemberFineDebt > 0) {
       statusText = 'Inadaiwa';
     } else if (totalMemberFinePaid > 0) {
       statusText = 'Imelipwa';
     }
 
-    memberRowsData.push({
-      member: m,
-      unpaidMonthsCount,
-      penaltyMonths,
-      feeDebtNote,
-      lateFee,
-      meetingLateDebt,
-      meetingAbsentDebt,
-      totalMemberFinePaid,
-      totalMemberFineDebt,
-      totalMemberFines,
+    return [
+      idx + 1,
+      m.memberNo,
+      getMemberDisplayName(m),
+      formatNum(lateFee),
+      formatNum(meetingDebt),
+      formatNum(totalMemberFinePaid),
+      formatNum(totalMemberFineDebt),
       statusText
-    });
+    ];
   });
-
-  const grandTotalFinesDebt = totalLateFeeDebt + totalMeetingLateDebt + totalMeetingAbsentDebt;
-  const grandTotalFinesPaid = totalLateFeePaid + totalMeetingLatePaid + totalMeetingAbsentPaid;
-  const grandTotalFines = grandTotalFinesDebt + grandTotalFinesPaid;
-
-  // Render Summary KPI autoTable
-  autoTable(doc, {
-    startY: currentY,
-    head: [['MUHTASARI WA FAINI & ADHABU', 'IDADI / KIASI (TZS)', 'MAELEZO YA KANUNI & HALI']],
-    body: [
-      [
-        'Wanachama Wenye Deni la Faini',
-        `${totalMembersWithFineDebt} kati ya ${members.length}`,
-        `Wanachama ${totalMembersWithFineDebt} wana madeni ya faini (${totalMembersWithFinePaid} wamekamilisha kulipa faini zote, na ${members.length - totalMembersWithFineDebt - totalMembersWithFinePaid} hawana faini yoyote).`
-      ],
-      [
-        '1. Faini ya Kuchelewesha Ada (Kuanzia Mwezi wa 6 / Juni 2026)',
-        `Deni: ${formatTZS(totalLateFeeDebt)} | Imelipwa: ${formatTZS(totalLateFeePaid)}`,
-        'TZS 5,000 kwa kila mwezi unaodaiwa ada kuanzia Mwezi wa 6 (Juni 2026)'
-      ],
-      [
-        '2. Faini ya Kuchelewa Kwenye Kikao',
-        `Deni: ${formatTZS(totalMeetingLateDebt)} | Imelipwa: ${formatTZS(totalMeetingLatePaid)}`,
-        'TZS 2,000 kwa kuchelewa kufika kwenye kikao au mkutano wa kikundi'
-      ],
-      [
-        '3. Faini ya Kutokuhudhuria Kikao / Utoro',
-        `Deni: ${formatTZS(totalMeetingAbsentDebt)} | Imelipwa: ${formatTZS(totalMeetingAbsentPaid)}`,
-        'TZS 10,000 kwa kutofika kwenye kikao bila ruhusa au taarifa ya udhuru'
-      ],
-      [
-        'JUMLA YA FAINI ZINAZODAIWA (MADENI)',
-        formatTZS(grandTotalFinesDebt),
-        'Jumla ya madeni yote ya faini za wanachama ambazo bado hazijalipwa'
-      ],
-      [
-        'JUMLA YA FAINI ZILIZOLIPWA (HAZINA)',
-        formatTZS(grandTotalFinesPaid),
-        'Jumla ya faini zote zilizokusanywa na kuingia hazina ya UWALEMI'
-      ],
-      [
-        'JUMLA KUU YA FAINI ZOTE',
-        formatTZS(grandTotalFines),
-        'Jumla kuu ya faini zote zilizotozwa (Madeni Yanayodaiwa + Faini Zilizolipwa)'
-      ]
-    ],
-    theme: 'grid',
-    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
-    bodyStyles: { fontSize: 7.5 },
-    columnStyles: {
-      0: { fontStyle: 'bold', cellWidth: 72 },
-      1: { fontStyle: 'bold', halign: 'right', cellWidth: 65, textColor: [225, 29, 72] },
-      2: { cellWidth: 133, textColor: [71, 85, 105] }
-    },
-    didParseCell: (data) => {
-      if (data.row.index === 4) {
-        data.cell.styles.fillColor = [254, 242, 242];
-        data.cell.styles.textColor = [185, 28, 28];
-        data.cell.styles.fontStyle = 'bold';
-      }
-      if (data.row.index === 5) {
-        data.cell.styles.fillColor = [236, 253, 245];
-        data.cell.styles.textColor = [4, 120, 87];
-        data.cell.styles.fontStyle = 'bold';
-      }
-      if (data.row.index === 6) {
-        data.cell.styles.fillColor = [241, 245, 249];
-        data.cell.styles.textColor = [15, 23, 42];
-        data.cell.styles.fontStyle = 'bold';
-      }
-    }
-  });
-
-  // @ts-ignore
-  currentY = doc.lastAutoTable.finalY + 8;
-
-  // Main Members Fines Table
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(0, 0, 0);
-  doc.text('1. ORODHA YA WANACHAMA NA MCHANGANUO WA FAINI ZAO:', 14, currentY);
-  currentY += 3;
-
-  const tableRows = memberRowsData.map((d, idx) => [
-    idx + 1,
-    d.member.memberNo,
-    getMemberDisplayName(d.member),
-    d.feeDebtNote,
-    d.lateFee > 0 ? formatTZS(d.lateFee) : '0.00',
-    d.meetingLateDebt > 0 ? formatTZS(d.meetingLateDebt) : '0.00',
-    d.meetingAbsentDebt > 0 ? formatTZS(d.meetingAbsentDebt) : '0.00',
-    d.totalMemberFinePaid > 0 ? formatTZS(d.totalMemberFinePaid) : '0.00',
-    formatTZS(d.totalMemberFineDebt),
-    d.statusText
-  ]);
 
   autoTable(doc, {
     startY: currentY,
     head: [[
       '#',
       'Namba',
-      'Jina Kamili la Mjumbe',
-      'Deni Ada (Miezi)',
-      'Faini Ada (>3M)',
-      'Faini Kuchelewa',
-      'Faini Utoro',
+      'Jina la Mjumbe',
+      'Faini Ada',
+      'Faini Vikao',
       'Zilizolipwa',
-      'Jumla Deni',
+      'Deni',
       'Hali'
     ]],
     body: tableRows,
+    foot: [[
+      '',
+      '',
+      'JUMLA',
+      formatNum(totalLateFeeDebt),
+      formatNum(totalMeetingDebt),
+      formatNum(totalPaidAll),
+      formatNum(totalDebtAll),
+      ''
+    ]],
     theme: 'grid',
-    headStyles: { fillColor: [185, 28, 28], textColor: [255, 255, 255], fontSize: 7.5, fontStyle: 'bold', halign: 'center' },
-    bodyStyles: { textColor: [0, 0, 0], fontSize: 7, halign: 'right' },
+    styles: { cellPadding: 1.15, textColor: [0, 0, 0] },
+    headStyles: { fillColor: [189, 215, 238], textColor: [0, 0, 0], fontSize: 6.5, fontStyle: 'bold', halign: 'center', lineWidth: 0.3, lineColor: [100, 116, 139] },
+    bodyStyles: { textColor: [0, 0, 0], fontSize: 6, halign: 'right', lineWidth: 0.3, lineColor: [148, 163, 184] },
+    footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontSize: 6.5, fontStyle: 'bold', halign: 'right', lineWidth: 0.3, lineColor: [100, 116, 139] },
     columnStyles: {
-      0: { cellWidth: 8, halign: 'center' },
-      1: { cellWidth: 18, fontStyle: 'bold', halign: 'left' },
-      2: { cellWidth: 50, fontStyle: 'bold', halign: 'left' },
-      3: { cellWidth: 32, halign: 'left' },
-      4: { cellWidth: 26, halign: 'right', textColor: [185, 28, 28] },
-      5: { cellWidth: 26, halign: 'right', textColor: [185, 28, 28] },
-      6: { cellWidth: 26, halign: 'right', textColor: [185, 28, 28] },
-      7: { cellWidth: 26, halign: 'right', textColor: [4, 120, 87] },
-      8: { cellWidth: 28, halign: 'right', fontStyle: 'bold', textColor: [185, 28, 28] },
-      9: { cellWidth: 20, halign: 'center', fontStyle: 'bold' }
+      0: { cellWidth: 7, halign: 'center' },
+      1: { cellWidth: 16, fontStyle: 'bold', halign: 'left' },
+      2: { cellWidth: 51, fontStyle: 'bold', halign: 'left' },
+      3: { cellWidth: 23, halign: 'right' },
+      4: { cellWidth: 23, halign: 'right' },
+      5: { cellWidth: 22, halign: 'right', textColor: [4, 120, 87] },
+      6: { cellWidth: 22, halign: 'right', fontStyle: 'bold' },
+      7: { cellWidth: 18, halign: 'center', fontStyle: 'bold' }
     },
     didParseCell: (data) => {
-      if (data.column.index === 9 && data.section === 'body') {
-        const txt = String(data.cell.raw);
-        if (txt === 'Inadaiwa') {
+      if (data.section === 'body') {
+        if (data.column.index === 6 && String(data.cell.raw) !== '0') {
           data.cell.styles.textColor = [185, 28, 28];
-          data.cell.styles.fillColor = [254, 242, 242];
-        } else if (txt === 'Imelipwa') {
-          data.cell.styles.textColor = [4, 120, 87];
-          data.cell.styles.fillColor = [236, 253, 245];
-        } else {
-          data.cell.styles.textColor = [100, 116, 139];
         }
+        if (data.column.index === 7) {
+          const txt = String(data.cell.raw);
+          if (txt === 'Inadaiwa') {
+            data.cell.styles.textColor = [185, 28, 28];
+          } else if (txt === 'Imelipwa') {
+            data.cell.styles.textColor = [4, 120, 87];
+          } else {
+            data.cell.styles.textColor = [100, 116, 139];
+          }
+        }
+      }
+      if (data.section === 'foot') {
+        if (data.column.index === 2) data.cell.styles.halign = 'left';
+        if (data.column.index === 5) data.cell.styles.textColor = [4, 120, 87];
+        if (data.column.index === 6) data.cell.styles.textColor = [185, 28, 28];
       }
     }
   });
 
   // @ts-ignore
-  currentY = doc.lastAutoTable.finalY + 8;
-
-  // Table 2: Detailed Meeting Fines (if any exist)
-  if (detailedMeetingFines.length > 0) {
-    if (currentY + 40 > 185) {
-      doc.addPage();
-      currentY = 20;
-    }
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.setTextColor(0, 0, 0);
-    doc.text(`2. KUMBUKUMBU ZA FAINI ZA VIKAO VYA UWALEMI (${detailedMeetingFines.length}):`, 14, currentY);
-    currentY += 3;
-
-    const mtgRows = detailedMeetingFines.map((f, i) => [
-      i + 1,
-      f.date,
-      f.title,
-      f.memberNo,
-      f.memberName,
-      f.reason,
-      formatTZS(f.amount),
-      f.paid ? 'Imelipwa' : 'Haijalipwa'
-    ]);
-
-    autoTable(doc, {
-      startY: currentY,
-      head: [['#', 'Tarehe', 'Kikao', 'Namba', 'Jina la Mjumbe', 'Sababu ya Faini', 'Kiasi', 'Hali']],
-      body: mtgRows,
-      theme: 'grid',
-      headStyles: { fillColor: [71, 85, 105], textColor: [255, 255, 255], fontSize: 7.5, fontStyle: 'bold' },
-      bodyStyles: { fontSize: 7 },
-      columnStyles: {
-        0: { cellWidth: 7, halign: 'center' },
-        1: { cellWidth: 20 },
-        2: { cellWidth: 50 },
-        3: { cellWidth: 16, fontStyle: 'bold' },
-        4: { cellWidth: 50, fontStyle: 'bold' },
-        5: { cellWidth: 60 },
-        6: { cellWidth: 25, halign: 'right', fontStyle: 'bold' },
-        7: { cellWidth: 22, halign: 'center', fontStyle: 'bold' }
-      },
-      didParseCell: (data) => {
-        if (data.column.index === 7 && data.section === 'body') {
-          if (String(data.cell.raw) === 'Imelipwa') {
-            data.cell.styles.textColor = [4, 120, 87];
-          } else {
-            data.cell.styles.textColor = [185, 28, 28];
-          }
-        }
-      }
-    });
-
-    // @ts-ignore
-    currentY = doc.lastAutoTable.finalY + 8;
-  }
-
-  // Draw Signatures
-  if (currentY + 30 > 185) {
-    doc.addPage();
-    currentY = 20;
-  }
+  currentY = doc.lastAutoTable.finalY + 9;
   drawSignatures(doc, currentY, state.members || []);
+
   addUwalemiReportWatermark(doc);
   return doc;
 };
