@@ -29,7 +29,8 @@ import {
   Edit2,
   Pencil,
   Check,
-  ShieldOff
+  ShieldOff,
+  Table2
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { 
@@ -49,6 +50,9 @@ import {
   generateMembersLedgerPDF, 
   generateEmergencyFundReportPDF, 
   generateFinesReportPDF,
+  generateMonthlyFeeMatrixReportPDF,
+  getYearlyMonthMatrixRow,
+  getMemberDisplayName,
   downloadPdfDocument,
   getPdfBlobUrl,
   loadUwalemiLogoAsBase64,
@@ -79,7 +83,7 @@ export const UwalemiReports: React.FC<Props> = ({ state, onSaveState, onOpenSmsW
     'Julai', 'Agosti', 'Septemba', 'Oktoba', 'Novemba', 'Desemba'
   ];
 
-  const [reportType, setReportType] = useState<'financial' | 'members' | 'fines' | 'emergency'>('financial');
+  const [reportType, setReportType] = useState<'financial' | 'members' | 'monthly_matrix' | 'fines' | 'emergency'>('financial');
   const [filterPeriodMode, setFilterPeriodMode] = useState<'single_year' | 'single_month' | 'multi_year' | 'custom_dates'>('single_year');
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [selectedMonth, setSelectedMonth] = useState<number | 'all'>('all');
@@ -421,6 +425,12 @@ export const UwalemiReports: React.FC<Props> = ({ state, onSaveState, onOpenSmsW
       const fileName = `UWALEMI_Hali_ya_Wanachama_na_Ada_${safeLabel}.pdf`;
       const title = `Daftari la Wanachama na Ada (${filter.periodLabel})`;
       return { doc, fileName, title };
+    } else if (reportType === 'monthly_matrix') {
+      const targetYear = filter.year || selectedYear || currentYear;
+      const doc = generateMonthlyFeeMatrixReportPDF(state, { ...filter, year: targetYear });
+      const fileName = `UWALEMI_Jedwali_la_Ada_${targetYear}.pdf`;
+      const title = `Jedwali la Mchanganuo wa Ada (${targetYear})`;
+      return { doc, fileName, title };
     } else if (reportType === 'fines') {
       const doc = generateFinesReportPDF(state, filter);
       const safeLabel = (filter.periodLabel || 'Kipindi').replace(/[^a-zA-Z0-9]/g, '_');
@@ -634,6 +644,27 @@ export const UwalemiReports: React.FC<Props> = ({ state, onSaveState, onOpenSmsW
       XLSX.utils.book_append_sheet(wb, ws, 'Daftari la Ada za Wanachama');
       XLSX.writeFile(wb, `UWALEMI_Mchanganuo_Ada_${safeLabel}.xlsx`);
 
+    } else if (reportType === 'monthly_matrix') {
+      const targetYear = currentPeriodFilter.year || selectedYear || currentYear;
+      const monthShorts = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const rows = members.map((m, idx) => {
+        const { cells, totalPaidInYear } = getYearlyMonthMatrixRow(m.id, targetYear, state.monthlyPayments || []);
+        const row: Record<string, string | number> = {
+          '#': idx + 1,
+          'Namba': m.memberNo,
+          'Jina la Mjumbe': getMemberDisplayName(m)
+        };
+        monthShorts.forEach((lbl, i) => {
+          row[lbl] = cells[i];
+        });
+        row['JUMLA'] = totalPaidInYear;
+        return row;
+      });
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, `Jedwali ${targetYear}`);
+      XLSX.writeFile(wb, `UWALEMI_Jedwali_la_Ada_${targetYear}.xlsx`);
+
     } else if (reportType === 'fines') {
       const wb = XLSX.utils.book_new();
 
@@ -748,7 +779,7 @@ export const UwalemiReports: React.FC<Props> = ({ state, onSaveState, onOpenSmsW
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-950/40 transition-all cursor-pointer disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
-            {isGenerating ? 'Inatengeneza PDF...' : reportType === 'fines' ? 'Pakua PDF ya Faini' : 'Pakua Ripoti ya PDF'}
+            {isGenerating ? 'Inatengeneza PDF...' : reportType === 'fines' ? 'Pakua PDF ya Faini' : reportType === 'monthly_matrix' ? 'Pakua PDF ya Jedwali' : 'Pakua Ripoti ya PDF'}
           </button>
 
           <button
@@ -782,7 +813,7 @@ export const UwalemiReports: React.FC<Props> = ({ state, onSaveState, onOpenSmsW
         {/* Report Type Selector Pills */}
         <div>
           <label className="text-xs font-semibold text-slate-300 mb-2 block">1. Chagua Aina ya Ripoti:</label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
             <button
               onClick={() => setReportType('financial')}
               className={`flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
@@ -814,6 +845,23 @@ export const UwalemiReports: React.FC<Props> = ({ state, onSaveState, onOpenSmsW
               <div>
                 <span className="text-xs font-bold block text-white">Hali ya Wanachama & Ada</span>
                 <span className="text-[10px] text-slate-400">Orodha na ada zote</span>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setReportType('monthly_matrix')}
+              className={`flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                reportType === 'monthly_matrix'
+                  ? 'bg-sky-500/10 border-sky-500/40 text-sky-300 shadow-md'
+                  : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700'
+              }`}
+            >
+              <div className={`p-2 rounded-lg ${reportType === 'monthly_matrix' ? 'bg-sky-500/20 text-sky-400' : 'bg-slate-900 text-slate-400'}`}>
+                <Table2 className="w-4 h-4" />
+              </div>
+              <div>
+                <span className="text-xs font-bold block text-white">Jedwali la Ada (Miezi 12)</span>
+                <span className="text-[10px] text-slate-400">Jan–Des &amp; saini pekee</span>
               </div>
             </button>
 
@@ -1110,6 +1158,7 @@ export const UwalemiReports: React.FC<Props> = ({ state, onSaveState, onOpenSmsW
             <span className="text-xs font-bold text-emerald-400 uppercase tracking-wide">
               {reportType === 'financial' && `TAARIFA YA MAPATO, MATUMIZI NA SALIO - ${currentPeriodFilter.periodLabel?.toUpperCase()}`}
               {reportType === 'members' && `DAFTARI LA WANACHAMA NA HALI YA ADA - ${currentPeriodFilter.periodLabel?.toUpperCase()}`}
+              {reportType === 'monthly_matrix' && `JEDWALI LA MCHANGANUO WA ADA KILA MWEZI (MIAKA / MIEZI YA ${currentPeriodFilter.year || selectedYear || currentYear})`}
               {reportType === 'emergency' && `RIPOTI YA MCHANGO WA DHARURA: ${currentEmergencyFund?.title || ''}`}
             </span>
           </div>
@@ -2498,6 +2547,96 @@ Lipa kupitia {lipaNamba}. Tafadhali kamilisha malipo yako kuepuka faini ya ziada
                   </div>
                 </div>
               )}
+            </div>
+          );
+        })()}
+
+        {/* 2b. MONTHLY 12-MONTH FEE MATRIX ONLY PREVIEW */}
+        {reportType === 'monthly_matrix' && (() => {
+          const targetYear = currentPeriodFilter.year || selectedYear || currentYear;
+          const monthShorts = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+          const mwenyekiti = members.find(m => m.role === 'Mwenyekiti') || members.find(m => m.role === 'Makamu Mwenyekiti');
+          const katibu = members.find(m => m.role === 'Katibu') || members.find(m => m.role === 'Katibu Msaidizi');
+          const mwekaHazina = members.find(m => m.role === 'Mweka Hazina') || members.find(m => m.role === 'Mweka Hazina Msaidizi');
+
+          return (
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h4 className="text-xs sm:text-sm font-black text-white uppercase tracking-wide">
+                  JEDWALI LA MCHANGANUO WA ADA KILA MWEZI (MIAKA / MIEZI YA {targetYear}):
+                </h4>
+                <button
+                  type="button"
+                  onClick={handleDownloadPDF}
+                  disabled={isGenerating}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer transition-all disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {isGenerating ? 'Inatengeneza...' : `Pakua PDF (${targetYear})`}
+                </button>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-slate-700 bg-slate-950/90">
+                <table className="w-full text-[11px] border-collapse">
+                  <thead>
+                    <tr className="bg-sky-200/90 text-slate-900 font-bold">
+                      <th className="border border-slate-400 px-2 py-2 text-center">#</th>
+                      <th className="border border-slate-400 px-2 py-2 text-left whitespace-nowrap">Namba</th>
+                      <th className="border border-slate-400 px-2 py-2 text-left whitespace-nowrap">Jina la Mjumbe</th>
+                      {monthShorts.map(lbl => (
+                        <th key={lbl} className="border border-slate-400 px-2 py-2 text-center">{lbl}</th>
+                      ))}
+                      <th className="border border-slate-400 px-2 py-2 text-right">JUMLA</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {members.map((m, idx) => {
+                      const { cells, totalPaidInYear } = getYearlyMonthMatrixRow(m.id, targetYear, state.monthlyPayments || []);
+                      return (
+                        <tr key={m.id} className="hover:bg-slate-900/70">
+                          <td className="border border-slate-800 px-2 py-1.5 text-center text-slate-400">{idx + 1}</td>
+                          <td className="border border-slate-800 px-2 py-1.5 font-bold text-slate-200 whitespace-nowrap">{m.memberNo}</td>
+                          <td className="border border-slate-800 px-2 py-1.5 font-semibold text-white whitespace-nowrap">{getMemberDisplayName(m)}</td>
+                          {cells.map((val, i) => (
+                            <td key={i} className={`border border-slate-800 px-2 py-1.5 text-center font-mono ${val === '0' ? 'text-slate-500' : 'text-slate-200'}`}>
+                              {val}
+                            </td>
+                          ))}
+                          <td className="border border-slate-800 px-2 py-1.5 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
+                            {totalPaidInYear.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="pt-3 border-t border-slate-800 space-y-3">
+                <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wide">
+                  Uthibitisho na Sahihi za Uongozi wa UWALEMI:
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 text-xs">
+                  <div className="border-t border-slate-600 pt-2">
+                    <div className="font-bold text-white">{mwenyekiti?.fullName || 'Jimson Lema'}</div>
+                    <div className="text-[10px] text-slate-400">
+                      {mwenyekiti?.role === 'Makamu Mwenyekiti' ? 'Makamu Mwenyekiti' : 'Mwenyekiti wa Kikundi'}
+                    </div>
+                  </div>
+                  <div className="border-t border-slate-600 pt-2">
+                    <div className="font-bold text-white">{katibu?.fullName || '....................................'}</div>
+                    <div className="text-[10px] text-slate-400">
+                      {katibu?.role === 'Katibu Msaidizi' ? 'Katibu Msaidizi' : 'Katibu Mkuu'} • Kumbukumbu
+                    </div>
+                  </div>
+                  <div className="border-t border-slate-600 pt-2">
+                    <div className="font-bold text-white">{mwekaHazina?.fullName || '....................................'}</div>
+                    <div className="text-[10px] text-slate-400">
+                      {mwekaHazina?.role === 'Mweka Hazina Msaidizi' ? 'Mweka Hazina Msaidizi' : 'Mweka Hazina'} • Hesabu &amp; Fedha
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           );
         })()}

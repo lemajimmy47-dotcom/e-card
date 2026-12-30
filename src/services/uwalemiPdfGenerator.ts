@@ -1744,6 +1744,72 @@ export const generateMembersLedgerPDF = (
 };
 
 /**
+ * 2b. JEDWALI LA MCHANGANUO WA ADA KILA MWEZI PEKEE (12-Month Matrix PDF Only)
+ * Hutoa PDF yenye jedwali la Jan–Des, saini za uongozi, watermark na footer pekee.
+ */
+export const generateMonthlyFeeMatrixReportPDF = (
+  state: UwalemiState,
+  periodFilter: ReportPeriodFilter
+): jsPDF => {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const members = sortMembersByLeadership(state.members || []);
+  const monthlyPayments = state.monthlyPayments || [];
+  const targetYear = periodFilter.year || new Date().getFullYear();
+
+  let currentY = 18;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(0, 0, 0);
+  doc.text(`JEDWALI LA MCHANGANUO WA ADA KILA MWEZI (MIAKA / MIEZI YA ${targetYear}):`, 14, currentY);
+  currentY += 4;
+
+  const monthShorts = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const matrixRows = members.map((m, idx) => {
+    const { cells, totalPaidInYear } = getYearlyMonthMatrixRow(m.id, targetYear, monthlyPayments);
+    return [
+      idx + 1,
+      m.memberNo,
+      getMemberDisplayName(m),
+      ...cells,
+      totalPaidInYear.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+    ];
+  });
+
+  autoTable(doc, {
+    startY: currentY,
+    head: [[
+      '#',
+      'Namba',
+      'Jina la Mjumbe',
+      ...monthShorts,
+      'JUMLA'
+    ]],
+    body: matrixRows,
+    theme: 'grid',
+    styles: { cellPadding: 1.2, textColor: [0, 0, 0] },
+    headStyles: { fillColor: [189, 215, 238], textColor: [0, 0, 0], fontSize: 6.5, fontStyle: 'bold', halign: 'center', lineWidth: 0.3, lineColor: [100, 116, 139] },
+    bodyStyles: { textColor: [0, 0, 0], fontSize: 5.5, halign: 'center', lineWidth: 0.3, lineColor: [148, 163, 184] },
+    columnStyles: {
+      0: { cellWidth: 6, halign: 'center' },
+      1: { cellWidth: 14, fontStyle: 'bold', halign: 'left' },
+      2: { cellWidth: 32, fontStyle: 'bold', halign: 'left' },
+      3: { cellWidth: 9.5 }, 4: { cellWidth: 9.5 }, 5: { cellWidth: 9.5 }, 6: { cellWidth: 9.5 },
+      7: { cellWidth: 9.5 }, 8: { cellWidth: 9.5 }, 9: { cellWidth: 9.5 }, 10: { cellWidth: 9.5 },
+      11: { cellWidth: 9.5 }, 12: { cellWidth: 9.5 }, 13: { cellWidth: 9.5 }, 14: { cellWidth: 9.5 },
+      15: { cellWidth: 16, halign: 'right', fontStyle: 'bold', textColor: [4, 120, 87] }
+    }
+  });
+
+  // @ts-ignore
+  currentY = doc.lastAutoTable.finalY + 12;
+  drawSignatures(doc, currentY, state.members || []);
+
+  addUwalemiReportWatermark(doc);
+  return doc;
+};
+
+/**
  * 3. RIPOTI YA MCHANGO WA DHARURA & MISIBA (Emergency Fund PDF)
 
  */
